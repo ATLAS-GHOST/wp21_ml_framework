@@ -1,0 +1,22 @@
+mlflow-post-stage:
+  stage: mlflow-post
+  extends: .common-train-v2
+
+  needs:
+    - job: train-stage
+      artifacts: true
+
+  script:
+    - set -euo pipefail
+
+    - source ~/.bashrc
+    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
+    - test -n "$MY_ENV"
+    - 'echo "Activating environment: $MY_ENV"'
+    - conda activate "$MY_ENV"
+
+    - python scripts/ml_flow_publish.py
+
+  artifacts:
+    reports:
+      dotenv: mlflow.env

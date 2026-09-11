@@ -1,0 +1,16 @@
+synthesis-stage:
+  stage: synthesis
+  extends: .common-fw-v2
+  timeout: 5h
+  needs:
+    - job: hls4ml-stage
+      artifacts: true
+    - job: mlflow-post-stage
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - python scripts/synthesis.py
+  artifacts:
+    when: always
+    paths: [conversion/]
+    expire_in: 7 days

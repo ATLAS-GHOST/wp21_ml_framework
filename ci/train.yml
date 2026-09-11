@@ -1,0 +1,23 @@
+train-stage:
+  stage: train
+  extends: .common-train-v2
+
+  needs:
+    - job: setup-stage
+      artifacts: true
+
+  script:
+    - set -euo pipefail
+
+    - source ~/.bashrc
+    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' project/params.yml)
+    - test -n "$MY_ENV"
+    - 'echo "Activating environment: $MY_ENV"'
+    - conda activate "$MY_ENV"
+
+    - python scripts/train_v2.py
+
+  artifacts:
+    paths:
+      - out/
+    expire_in: 2 days

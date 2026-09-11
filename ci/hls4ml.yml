@@ -1,0 +1,18 @@
+# The conversion dispatcher supports additional adapters through params.yml.
+hls4ml-stage:
+  stage: hls4ml
+  extends: .common-train-v2
+  needs:
+    - job: mlflow-post-stage
+      artifacts: true
+    - job: train-stage
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - source ~/.bashrc
+    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
+    - conda activate "$MY_ENV"
+    - python scripts/convert.py
+  artifacts:
+    paths: [conversion/]
+    expire_in: 7 days

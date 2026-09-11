@@ -1,14 +1,15 @@
-#YML file for setting up paths
-
 setup-stage:
   stage: setup-ci
   extends: .common-train-v2
   script:
-    - echo "$EOS_PASSWORD" | kinit "$EOS_USERNAME@CERN.CH" > /dev/null
-    - mkdir -p $META_PATH
-    - git submodule set-url project "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.cern.ch/atlas-nextgen-wp21/dummy_ml_prj.git"
+    - set -euo pipefail
+    - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.cern.ch/".insteadOf "https://gitlab.cern.ch/"
     - git submodule sync -- project
-    - git submodule update --init --depth 1 project
+    - git submodule update --init project
+    - test -f project/model.yml
+    - test -f project/params.yml
+    - test -f project/objective.py
   artifacts:
     paths: [project/]
+    exclude: [project/.git]
     expire_in: 2 days

@@ -23,7 +23,9 @@ The apptainer-wrapper container provides an interface where users can launch the
 
 3. WP21_Train
 
-This is the python package developed by the WP2.1 team to handle meta-data from the model development. The package can be build and installed via pip-install. The tools is provided via the PyPi interace and already added in the environment.yml within the containers. However if a custom version is needed it can be mounted via the TEST_FOLDER within the container.
+This Python package supplies training, hyperparameter tuning, callbacks,
+model selection/finalization and metadata utilities. CI uses the version already installed in the image’s `test_env` environment. For standalone work,
+a custom checkout can also be mounted through `TEST_FOLDER`.
 
 4. Project
 
@@ -160,26 +162,156 @@ abuild --tmp-dir <path-to-tmp-dir> --sif-dir <path-for-sif-file> --cache-dir <pa
 
 After completing those the .sif file will be generated in the folder indicated by the --sif-file (or $(pwd)). If the .sif file exists in the project folder this sif file is used. If a version of the sif file is present in eos then this version is picked automatically (priority to local).
 
-## How to use the CI infrastructure
+## CI pipeline
 
-The CI infrastructure is aiming to remain independent from the underlying algorithm for this reason the user is discouraged to perform any modifications of how the CI stages are implemented. In order to utilize the existing work please see the below instructions:
+`pipeline_v2` is intended to merge into `dev`. Algorithm branches are created
+from `dev` and point their `project/` submodule at their own ML project. Commit
+and push a new submodule pointer in the framework branch to execute its pipeline;
+a push to the project repository alone does not update the framework pointer.
+The current CI also runs on other framework changes.
 
-1. Request an algorithm specific branch from the repository maintainers
-
-```
-git clone <ml-framework-url>.git
-git checkout -b "my_branch"
-git submodule update --init --recursive
-git submodule add <custom_project_link>.git project/ #Over-writtes the dummy project
-
+```text
+setup → train → mlflow-post → hls4ml → synthesis
 ```
 
-2. Triggering the CI by pushing to the specific branch
+- **setup** fetches the project at its pinned commit using the GitLab job token.
+- **train** uses `model.yml`, `params.yml` and the project objective callback to
+  tune/select/finalize a model. It writes the selected trial/epoch metrics into
+  `out/params.yml.data`, plus the winner, trial histories and reproduction archive.
+- **mlflow-post** creates a run in the branch's experiment and uploads these
+  outputs. Every numeric field of `params.yml.data` becomes an MLflow metric.
+- **hls4ml** downloads the winner and parameters from that exact run and dispatches
+  the configured conversion adapter. The supplied adapter generates a Vitis HLS
+  project with `graph.write()`; it does not compile or synthesize the hardware.
+  It records a manifest and passes the portable `conversion/` directory onward.
+- **synthesis** selects the manifest's synthesis adapter, builds the generated
+  project and uploads its outputs (including reports, logs, VHDL and Verilog when
+  generated). It adds resources to `data.synthesis`, replaces the run-root
+  `params.yml` artifact and logs the updated data as MLflow metrics on the same run.
 
-**Note*** The CI is utilizing WP1.1 infrastructure and hence subject to delays when the resources are used. In addition the CI assumes project wide access into the EOS project folder where meta-data can be stored. However the meta-data in EOS aren't backed up and the WP2.1 team will be deleting them every month for a fair share of resources
+Nested metric keys use `/`, for example `synthesis/LUT` and
+`synthesis/latency_cycles`. Metric updates retain MLflow history; the latest values
+reflect the updated YAML. `data` is reserved for finite numeric metrics; put
+configuration and textual metadata in `meta`. The project source YAML stays
+unchanged. The `pipeline.status` tag distinguishes conversion/synthesis pending,
+running, success and failure. A failed synthesis retains the uploaded model and
+attempts to upload partial logs; GitLab also retains its build directory.
 
-3. Pipeline currently in dev branch but soon with a few more modifications and optimizations it will migrate to v2.0 of the repository
+### Project contract and generic infrastructure
 
+See [the project guide](project/README.md) for the model schema and objective API.
+The infrastructure does not hardcode an algorithm, input name, class count or
+objective. The supplied default dataset loader supports one input/output with
+NPZ arrays `X` and `y`; other datasets may provide a `meta.dataset_factory` entry
+point. Projects supply the architecture and custom callbacks; the installed
+ML Utils/Keras libraries must support their layers. Custom Keras classes must be
+registered/importable in the conversion environment via
+`meta.conversion.custom_objects_modules`.
+
+Training currently supports the ML Utils/Keras trainer, not arbitrary training
+libraries. The shipped hardware path is hls4ml → Vitis, not universal conversion
+of every trainable Keras model. A new hardware backend requires an infrastructure
+adapter and a runner image containing its tools.
+
+`meta.conversion` configures conversion, for example:
+
+```yaml
+conversion:
+  adapter: hls4ml
+  backend: Vitis
+  part: xcu250-figd2104-2L-e
+  clock_period: 5
+  io_type: io_parallel
+  precision: ap_fixed<16,6>
+```
+
+`precision` is an optional accumulator/result override. `hls_config` can override
+hls4ml configuration sections; unspecified configuration comes from the model.
+Target device and algorithm choices belong in the project YAML.
+
+Conversion adapters live in `scripts/converters/` and implement
+`convert(model_path, bundle_dir, options)`. They write their build inputs inside
+the bundle and return `synthesis_backend`, relative `build_dir`, and `settings`.
+The dispatcher adds `schema_version: 1`, the exact MLflow `run_id`, and converter
+name to `manifest.json`. Build paths must stay inside the bundle.
+
+Synthesis adapters live in `scripts/synthesis_backends/` and implement
+`synthesize(build_dir, settings) -> dict` of finite numeric metrics. They must
+raise on failure and leave output files/logs under `build_dir`. The generic runner
+handles validation, artifact upload, YAML updates and MLflow metrics. It imports
+neither hls4ml nor TensorFlow. Another converter can target the same synthesis
+adapter, or introduce another adapter without changing the runner. The current
+job label remains `hls4ml`; its dispatcher is selected by the YAML adapter name.
+
+### Artifacts and reproduction
+
+Download all artifacts from one MLflow run:
+
+```text
+params.yml                    # Canonical winner + synthesis metrics
+winner.keras                  # Exact selected model
+winner.yml                    # Resolved model configuration
+trials.json                   # Sampled parameters, scores and histories
+reproduce.tar.gz               # Sources, input data, versions, hashes
+conversion/                   # Pre-synthesis project, manifest, configs, environment
+synthesis/                    # Built design, reports, RTL, tool version and logs
+synthesis-environment.json
+```
+
+Extract `reproduce.tar.gz` to recover project data/configuration/callbacks,
+framework scripts, training-package sources, CI definitions, winner artifacts,
+package versions, source commits and SHA-256 checksums. Installed `wp21_train`
+and `wp21_ml_utils` sources are captured under `installed_packages/`; the training
+submodule does not determine the CI package version. The snapshot contains the
+actual working files, not just pointers to repositories. Dataset paths in its
+project YAML are made portable. Original search configuration remains available;
+`winner.yml` contains the resolved architecture.
+
+To rerun training, use the recorded image/package versions and activate `test_env`.
+Execute `python scripts/train_v2.py` from the extracted `reproduce/` directory.
+The image supplies both WP21 libraries and their dependencies; the archived
+installed sources provide a record of the exact code used. To repeat
+synthesis without retraining, use the downloaded conversion bundle and its
+manifest with the matching backend tools. The package does not embed container
+images, proprietary tool binaries/licenses or external Python wheels. Bitwise
+retraining also depends on deterministic kernels, seeds and matching hardware;
+this archive preserves the exact selected model and inputs, not a guarantee of
+identical stochastic retraining on another machine.
+
+Training artifacts expire in GitLab after two days; conversion/synthesis artifacts
+expire after seven days. MLflow artifact retention is controlled by its server.
+The default runner does not evaluate the test split.
+
+### Runtime configuration
+
+Set `MLFLOW_TRACKING_URI` and the server-supported username/password pair
+(`MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD`) or bearer token
+(`MLFLOW_TRACKING_TOKEN`) in GitLab CI variables. The shared experiment prefix is
+`MLFLOW_EXPERIMENT_PREFIX` (default `wp21_ml_framework`); each source repository
+and branch gets its own experiment and each execution its own run ID. The
+tracking service must allow artifact replacement for `params.yml`. No endpoint
+or account has been provisioned by this migration.
+
+Training/publication/conversion use the `train_v2` image and Conda environment
+named by `meta.env_name` (`test_env` in the example). These jobs use native image
+packages, with no pip installation or training-submodule checkout during CI.
+Build and publish the updated `train_v2` image before running these projects.
+Conversion additionally requires hls4ml and model-layer registrations. Synthesis uses the Vitis 2024.1 image, with a five-hour timeout;
+it requires Python, PyYAML, MLflow and the synthesis tool, but not TensorFlow or
+hls4ml. Images and runner tags live in `ci/_shared.yml`. The image determines the
+`wp21_train` and `wp21_ml_utils` versions; installed versions are recorded per
+stage. GitLab job-token read access to the project submodule is required.
+
+Publish project changes before committing its new gitlink in the framework.
+The standalone `docker/`, `apptainer/`, `setup.sh` and root `config.yml` workflows
+remain available. Root `config.yml` configures the launcher; project `params.yml`
+configures the pipeline.
+
+Run infrastructure checks with:
+
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## Developers
 
