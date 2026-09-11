@@ -22,7 +22,7 @@ def main():
             raise FileNotFoundError(path)
     with mlflow.start_run(experiment_id=exp.experiment_id, run_name=run_name, tags=tags) as run:
         run_id = run.info.run_id
-        client.set_tag(run_id, 'pipeline.status', 'awaiting_conversion')
+        client.set_tag(run_id, 'pipeline.status', 'winner_published')
         for path in files[1:]:
             client.log_artifact(run_id, str(path))
         publish_params(client, run_id, files[0], step=0)

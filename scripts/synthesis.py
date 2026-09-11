@@ -1,4 +1,5 @@
 """Build a conversion bundle using its adapter, then update the same MLflow run."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -26,8 +27,10 @@ def execute(bundle, run_id, client):
         # Replace the canonical run-root YAML; keep the conversion snapshot intact.
         publish_params(client, run_id, params_path, step=1)
         client.set_tag(run_id, 'pipeline.status', 'succeeded')
+        client.set_terminated(run_id, status='FINISHED')
     except Exception:
         client.set_tag(run_id, 'pipeline.status', 'synthesis_failed')
+        client.set_terminated(run_id, status='FAILED')
         # Partial build reports/logs remain downloadable when the tool fails.
         client.log_artifacts(run_id, str(build_dir), artifact_path='synthesis')
         raise
@@ -37,7 +40,10 @@ def main():
     import mlflow
     from mlflow import MlflowClient
     mlflow.set_tracking_uri(os.environ['MLFLOW_TRACKING_URI'])
-    execute(Path('conversion'), os.environ['MLFLOW_RUN_ID'], MlflowClient())
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--bundle', default='conversion')
+    args = parser.parse_args()
+    execute(Path(args.bundle), os.environ['MLFLOW_RUN_ID'], MlflowClient())
 
 
 if __name__ == '__main__':

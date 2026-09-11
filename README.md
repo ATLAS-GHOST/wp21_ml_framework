@@ -171,7 +171,8 @@ a push to the project repository alone does not update the framework pointer.
 The current CI also runs on other framework changes.
 
 ```text
-setup → train → mlflow-post → hls4ml → synthesis
+setup → train → mlflow-post ┬→ hls4ml-stage → synthesis-stage (Vitis)
+                            └→ alkaid-stage → alkaid-synthesis-stage (Vivado)
 ```
 
 - **setup** fetches the project at its pinned commit using the GitLab job token.
@@ -180,14 +181,19 @@ setup → train → mlflow-post → hls4ml → synthesis
   `out/params.yml.data`, plus the winner, trial histories and reproduction archive.
 - **mlflow-post** creates a run in the branch's experiment and uploads these
   outputs. Every numeric field of `params.yml.data` becomes an MLflow metric.
-- **hls4ml** downloads the winner and parameters from that exact run and dispatches
-  the configured conversion adapter. The supplied adapter generates a Vitis HLS
+- **hls4ml** creates a linked child run, downloads the winner and parameters from
+  the parent training run and dispatches the hls4ml adapter. The supplied adapter generates a Vitis HLS
   project with `graph.write()`; it does not compile or synthesize the hardware.
   It records a manifest and passes the portable `conversion/` directory onward.
 - **synthesis** selects the manifest's synthesis adapter, builds the generated
   project and uploads its outputs (including reports, logs, VHDL and Verilog when
-  generated). It adds resources to `data.synthesis`, replaces the run-root
-  `params.yml` artifact and logs the updated data as MLflow metrics on the same run.
+  generated). It adds resources to `data.synthesis`, replaces the child run's
+  `params.yml` artifact and logs the updated data as MLflow metrics on that child.
+- **alkaid** runs alongside hls4ml. It creates its own child run, traces the same
+  HGQ2 winner, generates pipelined RTL candidates, selects one using surrogate
+  constraints and passes its build directory to the independent Vivado job.
+  Vivado runs out-of-context synthesis, placement and routing using Alkaid's
+  generated script; resources, timing slack, reports and RTL go to the Alkaid child.
 
 Nested metric keys use `/`, for example `synthesis/LUT` and
 `synthesis/latency_cycles`. Metric updates retain MLflow history; the latest values
@@ -209,8 +215,8 @@ registered/importable in the conversion environment via
 `meta.conversion.custom_objects_modules`.
 
 Training currently supports the ML Utils/Keras trainer, not arbitrary training
-libraries. The shipped hardware path is hls4ml → Vitis, not universal conversion
-of every trainable Keras model. A new hardware backend requires an infrastructure
+libraries. The shipped hardware paths are hls4ml → Vitis and Alkaid → Vivado.
+Neither supports every trainable Keras model. A new hardware backend requires an infrastructure
 adapter and a runner image containing its tools.
 
 `meta.conversion` configures conversion, for example:
@@ -241,11 +247,54 @@ raise on failure and leave output files/logs under `build_dir`. The generic runn
 handles validation, artifact upload, YAML updates and MLflow metrics. It imports
 neither hls4ml nor TensorFlow. Another converter can target the same synthesis
 adapter, or introduce another adapter without changing the runner. The current
-job label remains `hls4ml`; its dispatcher is selected by the YAML adapter name.
+conversion jobs explicitly select `hls4ml` or `alkaid` and both belong to the
+`conversion` stage. The synthesis jobs receive only their matching conversion
+artifacts and child run IDs; neither waits for the other backend.
+
+### Alkaid settings
+
+Keep the HGQ2 winner and training objective unchanged. `meta.alkaid` controls only
+hardware generation; it inherits `part` and `clock_period` from `meta.conversion`
+unless overridden:
+
+```yaml
+alkaid:
+  flavor: vhdl
+  latency_cutoffs: [3, 5, 8]
+  minimize: estimated_latency_ns
+  # max_comb_delay_ns: 5  # defaults to clock_period (default 5 ns)
+  # max_lut: 20000
+```
+
+Alkaid generates a candidate for each cutoff, filters by estimated combinational
+delay and optional LUT budget, then minimizes the selected estimate. Supported
+objectives are `estimated_latency_ns`, `estimated_lut` and
+`estimated_register_bits`. No eligible candidate fails the Alkaid path; it does
+not silently relax constraints. The search does not retrain or change model
+weights. `surrogate_search.json` records candidates and selection, and their RTL
+and ALIR remain in `conversion/candidates/`. Selected estimates are written to
+`params.yml.data.surrogate` and published with `surrogate/` metric names.
+
+Surrogate values are estimates, not measured synthesis results. Vivado metrics
+are published under `synthesis/`; `worst_setup_slack_ns` may be negative when
+constraints are unmet. Alkaid's `BRAM_primitives` counts RAMB primitives and is not
+the same unit as Vitis's BRAM_18K resource. Vitis HLS estimates and Vivado
+post-route counts are different reporting stages and should not be treated as
+an identical measurement. Generated-code numerical equivalence still requires
+validation on the target model/data before relying on a result.
+
+The adapter targets the released [Alkaid 0.8.1](https://pypi.org/project/alkaid/0.8.1/)
+API. Its [RTL documentation](https://calad0i.github.io/alkaid/getting_started.html)
+explains the HGQ2 frontend and generated Vivado scripts. This first integration
+has unit/contract coverage; real model conversion and FPGA implementation must
+be verified in CI. Alkaid remains a required parallel path: a failure is visible
+in pipeline status, while `needs` allows the independent hls4ml path to finish.
 
 ### Artifacts and reproduction
 
-Download all artifacts from one MLflow run:
+The published winner remains in a parent training run. Each backend has a linked
+child run in the same experiment, tagged with `pipeline.backend` and
+`pipeline.source_run`. Download all artifacts from the desired backend child:
 
 ```text
 params.yml                    # Canonical winner + synthesis metrics
@@ -284,6 +333,13 @@ The default runner does not evaluate the test split.
 
 ### Runtime configuration
 
+`MLFLOW_TRACKING_USERNAME` defaults to `$GITLAB_USER_EMAIL`, the email of the user
+who triggered the pipeline. This uses your CERN email when that is the email
+associated with your GitLab account. A GitLab CI/CD variable with the same name
+can override this default; remove an existing override to use the triggering user.
+The password must be valid for that username on the MLflow API. This mapping does
+not create an MLflow account or grant access.
+
 Set `MLFLOW_TRACKING_URI` and the server-supported username/password pair
 (`MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD`) or bearer token
 (`MLFLOW_TRACKING_TOKEN`) in GitLab CI variables. The shared experiment prefix is
@@ -293,10 +349,16 @@ tracking service must allow artifact replacement for `params.yml`. No endpoint
 or account has been provisioned by this migration.
 
 Training/publication/conversion use the `train_v2` image and Conda environment
-named by `meta.env_name` (`test_env` in the example). These jobs use native image
-packages, with no pip installation or training-submodule checkout during CI.
+named by `meta.env_name` (`test_env` in the example). Training, publication and
+hls4ml use native image packages. Only the Alkaid conversion job installs packages:
+it creates `.alkaid-venv` with access to the image's packages, then installs
+`alkaid==0.8.1` and `numpy>=1.26.4,<2` there. This accommodates Alkaid's NumPy
+requirement without upgrading the shared image or other jobs. The exact installed
+versions are captured in the conversion environment artifact. There is no training
+submodule checkout during CI.
 Build and publish the updated `train_v2` image before running these projects.
-Conversion additionally requires hls4ml and model-layer registrations. Synthesis uses the Vitis 2024.1 image, with a five-hour timeout;
+Conversion additionally requires hls4ml and model-layer registrations. Both synthesis jobs use the existing FPGA image, with a five-hour timeout each;
+Alkaid additionally requires the Vivado executable/license in that image.
 it requires Python, PyYAML, MLflow and the synthesis tool, but not TensorFlow or
 hls4ml. Images and runner tags live in `ci/_shared.yml`. The image determines the
 `wp21_train` and `wp21_ml_utils` versions; installed versions are recorded per

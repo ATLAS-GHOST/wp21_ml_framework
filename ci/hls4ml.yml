@@ -1,6 +1,6 @@
 # The conversion dispatcher supports additional adapters through params.yml.
 hls4ml-stage:
-  stage: hls4ml
+  stage: conversion
   extends: .common-train-v2
   needs:
     - job: mlflow-post-stage
@@ -12,7 +12,9 @@ hls4ml-stage:
     - source ~/.bashrc
     - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
     - conda activate "$MY_ENV"
-    - python scripts/convert.py
+    - python scripts/convert.py --backend hls4ml --bundle conversion/hls4ml
   artifacts:
-    paths: [conversion/]
+    paths: [conversion/hls4ml/]
+    reports:
+      dotenv: conversion/hls4ml/run.env
     expire_in: 7 days

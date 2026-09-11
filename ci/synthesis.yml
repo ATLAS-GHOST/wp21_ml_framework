@@ -5,12 +5,10 @@ synthesis-stage:
   needs:
     - job: hls4ml-stage
       artifacts: true
-    - job: mlflow-post-stage
-      artifacts: true
   script:
     - set -euo pipefail
-    - python scripts/synthesis.py
+    - python scripts/synthesis.py --bundle conversion/hls4ml
   artifacts:
     when: always
-    paths: [conversion/]
+    paths: [conversion/hls4ml/]
     expire_in: 7 days

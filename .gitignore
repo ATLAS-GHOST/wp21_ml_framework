@@ -5,3 +5,5 @@ out/
 conversion/
 mlflow.env
 mlflow_post.log
+
+.alkaid-venv/

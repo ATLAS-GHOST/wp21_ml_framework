@@ -1,7 +1,8 @@
-stages: [setup-ci, train, mlflow-post, hls4ml, synthesis]
+stages: [setup-ci, train, mlflow-post, conversion, synthesis]
 
 variables:
   GIT_SUBMODULE_STRATEGY: none
+  MLFLOW_TRACKING_USERNAME: "$GITLAB_USER_EMAIL"
 
 include:
   - local: ci/_shared.yml
@@ -10,3 +11,4 @@ include:
   - local: ci/mlflow.yml
   - local: ci/hls4ml.yml
   - local: ci/synthesis.yml
+  - local: ci/alkaid.yml

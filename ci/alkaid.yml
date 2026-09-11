@@ -1,0 +1,38 @@
+# Install only inside this experimental job; the shared image is unchanged.
+alkaid-stage:
+  stage: conversion
+  extends: .common-train-v2
+  needs:
+    - job: mlflow-post-stage
+      artifacts: true
+    - job: train-stage
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - source ~/.bashrc
+    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
+    - test -n "$MY_ENV"
+    - conda activate "$MY_ENV"
+    - python -m venv --system-site-packages .alkaid-venv
+    - .alkaid-venv/bin/python -m pip install 'numpy>=1.26.4,<2' 'alkaid==0.8.1'
+    - .alkaid-venv/bin/python scripts/convert.py --backend alkaid --bundle conversion/alkaid
+  artifacts:
+    paths: [conversion/alkaid/]
+    reports:
+      dotenv: conversion/alkaid/run.env
+    expire_in: 7 days
+
+alkaid-synthesis-stage:
+  stage: synthesis
+  extends: .common-fw-v2
+  timeout: 5h
+  needs:
+    - job: alkaid-stage
+      artifacts: true
+  script:
+    - set -euo pipefail
+    - python scripts/synthesis.py --bundle conversion/alkaid
+  artifacts:
+    when: always
+    paths: [conversion/alkaid/]
+    expire_in: 7 days
