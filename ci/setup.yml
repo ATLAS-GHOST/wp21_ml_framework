@@ -1,6 +1,6 @@
 setup-stage:
   stage: setup-ci
-  extends: .common-train-v2
+  extends: .common-fw-v2
   script:
     - set -euo pipefail
     - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.cern.ch/".insteadOf "https://gitlab.cern.ch/"

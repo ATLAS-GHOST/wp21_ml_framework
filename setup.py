@@ -28,12 +28,12 @@ LD_PATHS = {
 var_desc = ["Name of the current working environment",
             "Name of the container [hls4ml, conifer, custom]",
             "Container location [harbor, cvmfs, custom]",
-            "Path where the working sample exist",
+            "Parent directory of the working sample (trailing / optional)",
             "Name of the working sample",
             "If sample exist in /eos (for auto-copy) [yes/no]",
-            "Path where the ML model files exist",
+            "Parent directory of the ML project folder (trailing / optional)",
             "Name of the ML model folder",
-            "[Optional]: Path to test package if custom version (ie. WP21_Train)",
+            "[Optional]: Parent directory of test package (trailing / optional)",
             "[Optional]: Name of test package (ie. WP21_Train)",
             "Kerberos account username for auto-copy of sample in docker image",
             "[Optional]: Path to password file (NOTE: Don't copy that into git)",
@@ -159,7 +159,7 @@ def alias_commands(export_vars):
     dockerBase = 'docker run'
     appBase    = 'apptainer'
     
-    PROJECT  = '$PROJECT_FOLDER$PROJECT_NAME'
+    PROJECT  = '${PROJECT_FOLDER%/}/$PROJECT_NAME'
 
     ACCOUNT   = ' -e KRB_ACCOUNT=$KRB_ACCOUNT'
     DPASSWORD = ''
@@ -173,12 +173,12 @@ def alias_commands(export_vars):
     AFILE = ' --env SAMPLE_PATH=$SAMPLE_PATH --env SAMPLE_NAME=$SAMPLE_NAME'
 
     if "no" in export_vars['exports']['SAMPLE_EOS']:
-        FILE  = ' -v $SAMPLE_PATH$SAMPLE_NAME:/workspace/samples/$SAMPLE_NAME:ro'
+        FILE  = ' -v ${SAMPLE_PATH%/}/$SAMPLE_NAME:/workspace/samples/$SAMPLE_NAME:ro'
         if '/eos' in export_vars['exports']['SAMPLE_PATH']:
             #print(f'[CRIT. WARNING] Mount path points to FUSE based (eos) directory that cannot run with docker, please use apptainer')
             log_message("crit. warning",f"Mount path points to FUSE based (eos) directory that cannot run with docker, please use apptainer")
             FILE = ''
-        AFILE = ' --bind $SAMPLE_PATH$SAMPLE_NAME:/workspace/samples/$SAMPLE_NAME:ro'
+        AFILE = ' --bind ${SAMPLE_PATH%/}/$SAMPLE_NAME:/workspace/samples/$SAMPLE_NAME:ro'
 
     #print(f"[INFO] Sample command: {os.environ.get('SAMPLE_EOS')}")
     log_message("info",f"Sample command: {os.environ.get('SAMPLE_EOS')}")
@@ -201,8 +201,8 @@ def alias_commands(export_vars):
     ATEST = ''
     DTEST = ''
     if export_vars['exports']['TEST_FOLDER'] and export_vars['exports']['TEST_PACKAGE']:
-        DTEST = ' -v $TEST_FOLDER$TEST_PACKAGE:/workspace/testDir'
-        ATEST = ' --bind $TEST_FOLDER$TEST_PACKAGE:/workspace/testDir'
+        DTEST = ' -v ${TEST_FOLDER%/}/$TEST_PACKAGE:/workspace/testDir'
+        ATEST = ' --bind ${TEST_FOLDER%/}/$TEST_PACKAGE:/workspace/testDir'
 
     GPU   = ""
     AGPU  = ""

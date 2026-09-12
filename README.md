@@ -131,7 +131,7 @@ The container creates a fixed environment and detects automatically whether the 
    
    i. `TEST_FOLDER`: Extra space for testing tools or Vivado (optional)
    
-   j. `TEST_NAME`: Test folder name (`$TEST_FOLDER/$TEST_NAME` mounted if provided
+   j. `TEST_PACKAGE`: Test folder name (`$TEST_FOLDER/$TEST_PACKAGE` mounted if provided)
    
    k. `KRB_ACCOUNT`: Kerberos for authentication if the sample has to be copied from /eos (when sample not available to be mounted)
    
@@ -140,6 +140,12 @@ The container creates a fixed environment and detects automatically whether the 
    m. `KUBEFLOW_FILE`: Generates dedicated KUBEFLOW FILE for the NextGen WP1.1 cluster.
    
    n. `JUPYTER_PORT`: Port in which the Jupyter Notebook within the container will execute.
+
+   Trailing slashes are optional for `PROJECT_FOLDER`, `SAMPLE_PATH`, and
+   `TEST_FOLDER` when using `setup.sh`, including configurations loaded from YAML.
+   For example, `PROJECT_FOLDER=/home/ixiotidi/Development` (with or without a
+   final `/`) and `PROJECT_NAME=MyProject` mount
+   `/home/ixiotidi/Development/MyProject`. Supply the child folder name separately.
    
 2. Alias
 
