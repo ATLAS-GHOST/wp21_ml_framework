@@ -1,6 +1,6 @@
 .common-train-v2:
   image: registry.cern.ch/atlas-ngt-wp21/train_v2
-  tags: [cern-nextgen-h100-12GB]
+  tags: [cern-nextgen-nvidia]
 
 .common-fw-v2:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
