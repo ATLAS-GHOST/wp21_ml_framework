@@ -3,6 +3,8 @@ setup-stage:
   extends: .common-fw-v2
   script:
     - set -euo pipefail
+    # The runner checkout can be owned by a different UID than the job container.
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.cern.ch/".insteadOf "https://gitlab.cern.ch/"
     - git submodule sync -- project
     - git submodule update --init project
