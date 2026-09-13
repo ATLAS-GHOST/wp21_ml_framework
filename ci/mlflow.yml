@@ -1,6 +1,6 @@
 mlflow-post-stage:
   stage: mlflow-post
-  extends: .common-train-v2
+  extends: .common-fw-v2
 
   needs:
     - job: train-stage
