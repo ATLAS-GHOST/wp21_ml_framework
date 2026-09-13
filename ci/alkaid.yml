@@ -9,7 +9,8 @@ alkaid-stage:
       artifacts: true
   script:
     - set -euo pipefail
-    - source ~/.bashrc
+    # Initialize Conda without sourcing interactive system/user Bash startup files.
+    - source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
     - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
     - test -n "$MY_ENV"
     - conda activate "$MY_ENV"
