@@ -1,5 +1,6 @@
 train-stage:
   stage: train
+  timeout: 3h
   extends: .common-train-v2
 
   needs:

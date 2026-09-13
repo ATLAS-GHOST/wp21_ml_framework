@@ -1,7 +1,7 @@
 synthesis-stage:
   stage: synthesis
   extends: .common-fw-v2
-  timeout: 5h
+  timeout: 3h
   needs:
     - job: hls4ml-stage
       artifacts: true

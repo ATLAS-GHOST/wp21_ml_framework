@@ -29,7 +29,7 @@ alkaid-stage:
 alkaid-synthesis-stage:
   stage: synthesis
   extends: .common-fw-v2
-  timeout: 5h
+  timeout: 3h
   needs:
     - job: alkaid-stage
       artifacts: true
