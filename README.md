@@ -384,3 +384,18 @@ python -m unittest discover -s tests -v
 ## Developers
 
 The sub-modules are all maintained by the ATLAS NextGen WP2.1 team. For contact please send us an [email](mailto:altas-ngt-wp21@cern.ch)
+
+The framework's generated environment sources `docker/common/abuild.sh` from
+its Docker builder submodule. Initialize/update that submodule before running
+`source setup.sh`. Re-run setup after updating to replace any older `abuild`
+function in your shell. The builder uses the selected `CONT_NAME` by default;
+`--image` can explicitly select a registry image.
+
+```bash
+abuild --sif-file "$PWD/$CONT_NAME.sif" --force
+```
+
+The builder requires Python 3.9+, Apptainer, and Skopeo when a definition needs
+to be generated. It builds directly at the requested output path and verifies
+the output size and modification time. Its implementation now belongs to
+Docker builder; `arun` and `ashell` remain framework launch commands.
