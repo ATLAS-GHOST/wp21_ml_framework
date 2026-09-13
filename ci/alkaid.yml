@@ -9,11 +9,14 @@ alkaid-stage:
       artifacts: true
   script:
     - set -euo pipefail
-    # Initialize Conda without sourcing interactive system/user Bash startup files.
-    - source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
     - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
     - test -n "$MY_ENV"
-    - conda activate "$MY_ENV"
+    # Third-party Conda hooks may read unset variables (e.g. JULIA_DEPOT_PATH).
+    - |
+      set +u
+      source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
+      conda activate "$MY_ENV"
+      set -u
     - python -m venv --system-site-packages .alkaid-venv
     - .alkaid-venv/bin/python -m pip install 'numpy>=1.26.4,<2' 'alkaid==0.8.1'
     - .alkaid-venv/bin/python scripts/convert.py --backend alkaid --bundle conversion/alkaid

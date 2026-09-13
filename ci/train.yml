@@ -9,12 +9,15 @@ train-stage:
   script:
     - set -euo pipefail
 
-    # Initialize Conda without sourcing interactive system/user Bash startup files.
-    - source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
     - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' project/params.yml)
     - test -n "$MY_ENV"
     - 'echo "Activating environment: $MY_ENV"'
-    - conda activate "$MY_ENV"
+    # Third-party Conda hooks may read unset variables (e.g. JULIA_DEPOT_PATH).
+    - |
+      set +u
+      source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
+      conda activate "$MY_ENV"
+      set -u
 
     - python scripts/train_v2.py
 
