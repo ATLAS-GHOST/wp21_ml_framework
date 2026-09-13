@@ -2,6 +2,10 @@
   image: registry.cern.ch/atlas-ngt-wp21/train_v2
   tags: [cern-nextgen-nvidia]
 
+.common-train-v2-cpu:
+  extends: .common-train-v2
+  tags: [cern-nextgen-highfrequency-3.8-4c]
+
 .common-fw-v2:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
   tags: [cern-nextgen-highfrequency-3.8-4c]
