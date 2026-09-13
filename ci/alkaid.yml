@@ -1,7 +1,7 @@
 # Install only inside this experimental job; the shared image is unchanged.
 alkaid-stage:
   stage: conversion
-  extends: .common-train-v2
+  extends: .common-train-v2-cpu
   needs:
     - job: mlflow-post-stage
       artifacts: true

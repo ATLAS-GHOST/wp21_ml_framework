@@ -1,7 +1,7 @@
 # The conversion dispatcher supports additional adapters through params.yml.
 hls4ml-stage:
   stage: conversion
-  extends: .common-train-v2
+  extends: .common-train-v2-cpu
   needs:
     - job: mlflow-post-stage
       artifacts: true

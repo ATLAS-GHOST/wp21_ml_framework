@@ -4,7 +4,7 @@
 
 .common-train-v2-cpu:
   extends: .common-train-v2
-  tags: [cern-nextgen-highfrequency-3.8-4c]
+  tags: [cern-nextgen-cpu]
 
 .common-fw-v2:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
