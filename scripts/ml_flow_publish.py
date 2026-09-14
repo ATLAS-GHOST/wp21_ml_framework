@@ -13,9 +13,9 @@ def main():
     experiment, run_name, tags = destination(os.environ)
     if not experiment:
         raise ValueError('Set MLFLOW_EXPERIMENT_NAME for local publication')
-    exp = mlflow.set_experiment(experiment)
+    exp    = mlflow.set_experiment(experiment)
     client = MlflowClient()
-    files = [Path('out') / name for name in
+    files  = [Path('out') / name for name in
              ['params.yml', 'winner.yml', 'winner.keras', 'trials.json', 'reproduce.tar.gz']]
     for path in files:
         if not path.is_file():

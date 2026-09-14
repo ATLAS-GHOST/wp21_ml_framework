@@ -15,7 +15,7 @@ def execute(client, parent_id, name, bundle):
         shutil.rmtree(bundle)
     bundle.mkdir(parents=True)
     parent = client.get_run(parent_id)
-    child = client.create_run(parent.info.experiment_id, tags={
+    child  = client.create_run(parent.info.experiment_id, tags={
         **{k: v for k, v in parent.data.tags.items() if k.startswith('gitlab.')},
         'mlflow.parentRunId': parent_id, 'mlflow.runName': name,
         'pipeline.backend': name, 'pipeline.source_run': parent_id,
@@ -23,22 +23,22 @@ def execute(client, parent_id, name, bundle):
     run_id = child.info.run_id
     client.set_tag(run_id, 'pipeline.status', 'converting')
     try:
-        model = client.download_artifacts(parent_id, 'winner.keras', str(bundle))
-        params_path = client.download_artifacts(parent_id, 'params.yml', str(bundle))
-        winner = client.download_artifacts(parent_id, 'winner.yml', str(bundle))
+        model        = client.download_artifacts(parent_id, 'winner.keras', str(bundle))
+        params_path  = client.download_artifacts(parent_id, 'params.yml', str(bundle))
+        winner       = client.download_artifacts(parent_id, 'winner.yml', str(bundle))
         reproduction = [client.download_artifacts(parent_id, name, str(bundle))
                         for name in ['reproduce.tar.gz', 'trials.json']]
-        params = read_params(params_path)
-        options = dict(params['meta']['conversion'])
+        params       = read_params(params_path)
+        options      = dict(params['meta']['conversion'])
         if name == 'alkaid':
             # Share target/clock only. hls4ml precision overrides are not Alkaid settings.
             options = {k: options[k] for k in ('part', 'clock_period') if k in options}
             options.update(params['meta'].get('alkaid', {}))
         options['adapter'] = name
-        manifest = adapter('converters', name).convert(model, bundle, options)
+        manifest           = adapter('converters', name).convert(model, bundle, options)
         manifest.update(schema_version=1, run_id=run_id, source_run_id=parent_id, converter=name)
         validate_manifest(bundle, manifest, run_id)
-        params['meta']['conversion'] = options
+        params['meta']['conversion']    = options
         params['meta']['source_run_id'] = parent_id
         if manifest.get('conversion_metrics'):
             params['data']['surrogate'] = manifest['conversion_metrics']

@@ -61,6 +61,32 @@ class ObjectiveTests(unittest.TestCase):
         callback = load_objective_factory(self.root, self.meta)('validation', {})
         self.assertEqual(callback.dataset, 'validation')
 
+    def test_config_only_factory_receives_no_validation_dataset(self):
+        (self.root / 'objective.py').write_text(
+            'from types import SimpleNamespace\n'
+            'def make_objective(config):\n'
+            '    return SimpleNamespace(name="custom_score", config=config)\n')
+        config = {'inputs': {'jets': {}}}
+        callback = load_objective_factory(self.root, self.meta)(object(), config)
+        self.assertIs(callback.config, config)
+
+    def test_type_error_from_user_factory_is_not_retried(self):
+        (self.root / 'objective.py').write_text(
+            'calls = 0\n'
+            'def make_objective(config):\n'
+            '    global calls\n'
+            '    calls += 1\n'
+            '    raise TypeError("user calculation failed")\n')
+        factory = load_objective_factory(self.root, self.meta)
+        with self.assertRaisesRegex(TypeError, 'user calculation failed'):
+            factory(None, {})
+        self.assertEqual(sys.modules['wp21_project_objective'].calls, 1)
+
+    def test_invalid_objective_signature_is_rejected(self):
+        (self.root / 'objective.py').write_text('def make_objective(): pass\n')
+        with self.assertRaisesRegex(ValueError, 'Objective factory must accept'):
+            load_objective_factory(self.root, self.meta)
+
     def test_metric_name_must_match_tuner(self):
         factory = load_objective_factory(self.root, {**self.meta, 'objective': 'typo'})
         with self.assertRaises(ValueError):

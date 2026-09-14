@@ -7,8 +7,8 @@ def convert(model_path, bundle, options):
     from tensorflow import keras
     for module in options.get('custom_objects_modules', ['hgq']):
         importlib.import_module(module)
-    model = keras.models.load_model(model_path, compile=False)
-    config = hls4ml.utils.config_from_keras_model(model, granularity='name')
+    model     = keras.models.load_model(model_path, compile=False)
+    config    = hls4ml.utils.config_from_keras_model(model, granularity='name')
     precision = options.get('precision')
     if precision:
         for layer in config['LayerName'].values():

@@ -55,13 +55,13 @@ def publish_params(client, run_id, path, step):
 
 def winner_metrics(winner, trial, objective):
     history = getattr(trial.history, 'history', trial.history)
-    epoch = winner.get('epoch')
+    epoch   = winner.get('epoch')
     if epoch is None:
         epoch = trial.best_epoch
     if epoch is None:
         epoch = len(history[objective]) - 1
-    epoch = int(epoch)
-    result = {key: float(values[epoch]) for key, values in history.items()
+    epoch             = int(epoch)
+    result            = {key: float(values[epoch]) for key, values in history.items()
               if len(values) > epoch and epoch >= 0}
     # The selector's objective/EBOPs refer to the chosen checkpoint.
     result[objective] = float(winner['score'])
@@ -76,7 +76,7 @@ def winner_metrics(winner, trial, objective):
 def environment(path):
     versions = {d.metadata['Name']: d.version for d in importlib.metadata.distributions()
                 if d.metadata.get('Name')}
-    record = {'python': platform.python_version(), 'platform': platform.platform(),
+    record   = {'python': platform.python_version(), 'platform': platform.platform(),
               'packages': versions, 'ci_image': os.getenv('CI_JOB_IMAGE'),
               'framework_commit': os.getenv('CI_COMMIT_SHA')}
     Path(path).write_text(json.dumps(record, indent=2))
@@ -85,7 +85,7 @@ def environment(path):
 def snapshot(root, output, params):
     """Archive actual sources/data, including dirty working files, excluding Git metadata."""
     root, output = Path(root), Path(output)
-    staging = output / 'reproduce'
+    staging      = output / 'reproduce'
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
@@ -117,13 +117,13 @@ def snapshot(root, output, params):
     environment(staging / 'environment.json')
     commits = {}
     for name in ['.', 'project']:
-        proc = subprocess.run(['git', '-C', str(root / name), 'rev-parse', 'HEAD'],
+        proc          = subprocess.run(['git', '-C', str(root / name), 'rev-parse', 'HEAD'],
                               capture_output=True, text=True)
         commits[name] = proc.stdout.strip() if proc.returncode == 0 else None
     if commits['.'] is None:
         commits['.'] = os.getenv('CI_COMMIT_SHA')
     if commits['project'] is None:
-        proc = subprocess.run(['git', '-C', str(root), 'ls-tree', 'HEAD', 'project'],
+        proc   = subprocess.run(['git', '-C', str(root), 'ls-tree', 'HEAD', 'project'],
                               capture_output=True, text=True)
         fields = proc.stdout.split()
         if len(fields) >= 3 and fields[0] == '160000':

@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 
 
 def parse_report(path):
-    root = ET.parse(path).getroot()
+    root   = ET.parse(path).getroot()
     result = {}
     for metric, field in {'LUT': 'LUT', 'FF': 'FF', 'DSP': 'DSP', 'BRAM': 'BRAM_18K'}.items():
         value = root.findtext(f'.//AreaEstimates/Resources/{field}')

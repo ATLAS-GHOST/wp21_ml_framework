@@ -19,7 +19,7 @@ from wp21_train.callbacks.training_callbacks import MLUtilsCallbackFactory
 # ---------------------------------------------------------
 
 framework_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-project_dir = os.path.join(framework_root, "project")
+project_dir    = os.path.join(framework_root, "project")
 
 from project_dataset import load_dataset
 
@@ -33,11 +33,11 @@ os.makedirs(pareto_root, exist_ok=True)
 # Read params.yml
 # ---------------------------------------------------------
 
-params_adapter = yml_adapter(os.path.splitext(params_file)[0])
+params_adapter             = yml_adapter(os.path.splitext(params_file)[0])
 data_section, meta_section = params_adapter.read_data()
-meta_cfg = meta_section["meta"]
-cuts = meta_cfg.get("cuts", {})
-make_objective = load_objective_factory(project_dir, meta_cfg)
+meta_cfg                   = meta_section["meta"]
+cuts                       = meta_cfg.get("cuts", {})
+make_objective             = load_objective_factory(project_dir, meta_cfg)
 with open(Path(project_dir) / meta_cfg["model_config"]) as stream:
     model_cfg = yaml.safe_load(stream)
 import tensorflow as tf
@@ -78,13 +78,13 @@ tuner.run()
 # ---------------------------------------------------------
 
 quantized = callbacks_factory.uses_hgq(trainer.resolved_config)
-winner = Selector(direction=trainer.direction).select(
+winner    = Selector(direction=trainer.direction).select(
     trials=tuner.trials, pareto_root=pareto_root, cuts=cuts, quantized=quantized,
 )
 print("\n=== WINNER ===")
 print(winner)
 
-finalizer = MLUtilsFinalizer(
+finalizer    = MLUtilsFinalizer(
     trainer=trainer,
     output_dir=os.path.join(framework_root, "out"),
     trace_data=dataset.get_train_array() if quantized else None,
@@ -95,7 +95,7 @@ print(final_result)
 
 print("\nTrain script passed.")
 # Record the selected epoch/checkpoint, not the last epoch of another trial.
-params = read_params(params_file)
+params         = read_params(params_file)
 params['data'] = winner_metrics(winner, tuner.trials[winner['trial']], meta_cfg['objective'])
 write_params(Path(framework_root) / 'out/params.yml', params)
 records = [dict(number=i, params=t.params, score=float(t.score.score),

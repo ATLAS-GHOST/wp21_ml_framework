@@ -10,10 +10,10 @@ from run_records import publish_params, read_params
 
 def publish(bundle, run_id, client):
     """Upload generated RTL/reports and final metrics without running synthesis."""
-    bundle   = Path(bundle)
-    manifest = json.loads((bundle / 'manifest.json').read_text())
+    bundle    = Path(bundle)
+    manifest  = json.loads((bundle / 'manifest.json').read_text())
     build_dir = validate_manifest(bundle, manifest, run_id)
-    receipt  = json.loads((bundle / 'synthesis-complete.json').read_text())
+    receipt   = json.loads((bundle / 'synthesis-complete.json').read_text())
     if receipt != {'run_id': run_id, 'schema_version': 1}:
         raise ValueError('Synthesis completion record does not match this run')
     params_path = bundle / 'params.yml'

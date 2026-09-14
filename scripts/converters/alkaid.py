@@ -27,17 +27,17 @@ def convert(model_path, bundle, options):
         importlib.import_module(module)
     if not options.get('part'):
         raise ValueError('Alkaid conversion requires a target part')
-    clock = float(options.get('clock_period', 5))
+    clock   = float(options.get('clock_period', 5))
     cutoffs = options.get('latency_cutoffs', [clock])
     if clock <= 0 or not isinstance(cutoffs, list) or not cutoffs or any(float(v) <= 0 for v in cutoffs):
         raise ValueError('Clock and latency_cutoffs must be positive')
-    model = keras.models.load_model(model_path, compile=False)
+    model           = keras.models.load_model(model_path, compile=False)
     inputs, outputs = trace_model(model)
-    logic = trace(inputs, outputs)
-    candidates = []
+    logic           = trace(inputs, outputs)
+    candidates      = []
     for i, cutoff in enumerate(cutoffs):
         target = bundle / 'candidates' / str(i)
-        rtl = RTLModel(logic, target, prj_name='model', flavor=options.get('flavor', 'vhdl'),
+        rtl    = RTLModel(logic, target, prj_name='model', flavor=options.get('flavor', 'vhdl'),
                        latency_cutoff=float(cutoff), clock_period=clock, part_name=options['part'])
         rtl.write()
         if rtl.latency is None:

@@ -9,18 +9,18 @@ from run_records import environment, metrics, read_params, write_params
 
 
 def execute(bundle, run_id, client, defer_publish=False):
-    bundle = Path(bundle)
-    manifest = json.loads((bundle / 'manifest.json').read_text())
+    bundle    = Path(bundle)
+    manifest  = json.loads((bundle / 'manifest.json').read_text())
     build_dir = validate_manifest(bundle, manifest, run_id)
-    receipt = bundle / 'synthesis-complete.json'
+    receipt   = bundle / 'synthesis-complete.json'
     receipt.unlink(missing_ok=True)
     backend = adapter('synthesis_backends', manifest['synthesis_backend'])
     client.set_tag(run_id, 'pipeline.status', 'synthesizing')
     try:
         results = backend.synthesize(build_dir, manifest.get('settings', {}))
         metrics(results)
-        params_path = bundle / 'params.yml'
-        params = read_params(params_path)
+        params_path                 = bundle / 'params.yml'
+        params                      = read_params(params_path)
         params['data']['synthesis'] = results
         write_params(params_path, params)
         environment(bundle / 'synthesis-environment.json')
