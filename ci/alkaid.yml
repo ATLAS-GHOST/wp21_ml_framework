@@ -35,8 +35,10 @@ alkaid-synthesis-stage:
       artifacts: true
   script:
     - set -euo pipefail
-    - python scripts/synthesis.py --bundle conversion/alkaid
+    - python scripts/synthesis.py --bundle conversion/alkaid --defer-publish
   artifacts:
     when: always
     paths: [conversion/alkaid/]
+    reports:
+      dotenv: conversion/alkaid/run.env
     expire_in: 7 days

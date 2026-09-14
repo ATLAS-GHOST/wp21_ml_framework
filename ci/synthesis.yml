@@ -7,8 +7,10 @@ synthesis-stage:
       artifacts: true
   script:
     - set -euo pipefail
-    - python scripts/synthesis.py --bundle conversion/hls4ml
+    - python scripts/synthesis.py --bundle conversion/hls4ml --defer-publish
   artifacts:
     when: always
     paths: [conversion/hls4ml/]
+    reports:
+      dotenv: conversion/hls4ml/run.env
     expire_in: 7 days

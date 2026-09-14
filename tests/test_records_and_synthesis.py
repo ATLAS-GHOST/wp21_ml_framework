@@ -53,6 +53,39 @@ class RecordTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 execute(bundle, 'wrong-run', Mock())
 
+    def test_deferred_publication_uploads_only_in_final_step(self):
+        from mlflow_synthesis_publish import publish
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            (bundle / 'design').mkdir()
+            (bundle / 'design/model.vhd').write_text('-- generated RTL')
+            (bundle / 'manifest.json').write_text(json.dumps({
+                'schema_version': 1, 'run_id': 'child', 'build_dir': 'design',
+                'synthesis_backend': 'vitis'}))
+            write_params(bundle / 'params.yml', {'data': {'score': 0.95}, 'meta': {}})
+            client = Mock()
+            backend = Mock()
+            backend.synthesize.return_value = {'LUT': 10}
+            with patch('synthesis.adapter', return_value=backend), patch('synthesis.environment'):
+                execute(bundle, 'child', client, defer_publish=True)
+            client.log_artifacts.assert_not_called()
+            client.log_metric.assert_not_called()
+            client.set_terminated.assert_not_called()
+            publish(bundle, 'child', client)
+            client.log_artifacts.assert_called_once_with(
+                'child', str(bundle / 'design'), artifact_path='synthesis')
+            client.log_artifact.assert_any_call('child', str(bundle / 'params.yml'))
+            client.log_metric.assert_any_call('child', 'synthesis/LUT', 10.0, step=1)
+            client.set_terminated.assert_called_once_with('child', status='FINISHED')
+            # Publication retry does not invoke the synthesis tool again.
+            publish(bundle, 'child', Mock())
+            backend.synthesize.assert_called_once()
+            with self.assertRaises(ValueError):
+                publish(bundle, 'another-child', Mock())
+            (bundle / 'synthesis-complete.json').unlink()
+            with self.assertRaises(FileNotFoundError):
+                publish(bundle, 'child', Mock())
+
     def test_failed_synthesis_keeps_original_params_and_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp)

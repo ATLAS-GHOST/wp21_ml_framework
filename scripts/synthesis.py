@@ -5,13 +5,15 @@ import os
 from pathlib import Path
 
 from hardware import adapter, validate_manifest
-from run_records import environment, metrics, publish_params, read_params, write_params
+from run_records import environment, metrics, read_params, write_params
 
 
-def execute(bundle, run_id, client):
+def execute(bundle, run_id, client, defer_publish=False):
     bundle = Path(bundle)
     manifest = json.loads((bundle / 'manifest.json').read_text())
     build_dir = validate_manifest(bundle, manifest, run_id)
+    receipt = bundle / 'synthesis-complete.json'
+    receipt.unlink(missing_ok=True)
     backend = adapter('synthesis_backends', manifest['synthesis_backend'])
     client.set_tag(run_id, 'pipeline.status', 'synthesizing')
     try:
@@ -22,12 +24,13 @@ def execute(bundle, run_id, client):
         params['data']['synthesis'] = results
         write_params(params_path, params)
         environment(bundle / 'synthesis-environment.json')
-        client.log_artifacts(run_id, str(build_dir), artifact_path='synthesis')
-        client.log_artifact(run_id, str(bundle / 'synthesis-environment.json'))
-        # Replace the canonical run-root YAML; keep the conversion snapshot intact.
-        publish_params(client, run_id, params_path, step=1)
-        client.set_tag(run_id, 'pipeline.status', 'succeeded')
-        client.set_terminated(run_id, status='FINISHED')
+        receipt.write_text(json.dumps({'run_id': run_id, 'schema_version': 1}))
+        if defer_publish:
+            client.set_tag(run_id, 'pipeline.status', 'synthesis_complete')
+        else:
+            # Preserve direct callers; CI publishes in its final stage.
+            from mlflow_synthesis_publish import publish
+            publish(bundle, run_id, client)
     except Exception:
         client.set_tag(run_id, 'pipeline.status', 'synthesis_failed')
         client.set_terminated(run_id, status='FAILED')
@@ -42,8 +45,9 @@ def main():
     mlflow.set_tracking_uri(os.environ['MLFLOW_TRACKING_URI'])
     parser = argparse.ArgumentParser()
     parser.add_argument('--bundle', default='conversion')
+    parser.add_argument('--defer-publish', action='store_true')
     args = parser.parse_args()
-    execute(Path(args.bundle), os.environ['MLFLOW_RUN_ID'], MlflowClient())
+    execute(Path(args.bundle), os.environ['MLFLOW_RUN_ID'], MlflowClient(), args.defer_publish)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-stages: [setup-ci, train, mlflow-post, conversion, synthesis]
+stages: [setup-ci, train, mlflow-post, conversion, synthesis, mlflow-final]
 
 variables:
   GIT_SUBMODULE_STRATEGY: none
@@ -12,3 +12,4 @@ include:
   - local: ci/hls4ml.yml
   - local: ci/synthesis.yml
   - local: ci/alkaid.yml
+  - local: ci/mlflow-final.yml

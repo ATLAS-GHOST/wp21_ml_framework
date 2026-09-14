@@ -191,11 +191,13 @@ setup → train → mlflow-post ┬→ hls4ml-stage → synthesis-stage (Vitis)
   the parent training run and dispatches the hls4ml adapter. The supplied adapter generates a Vitis HLS
   project with `graph.write()`; it does not compile or synthesize the hardware.
   It records a manifest and passes the portable `conversion/` directory onward.
-- **synthesis** selects the manifest's synthesis adapter, builds the generated
-  project and uploads its outputs (including reports, logs, VHDL and Verilog when
-  generated). It adds resources to `data.synthesis`, replaces the child run's
-  `params.yml` artifact and logs the updated data as MLflow metrics on that child.
-- **alkaid** runs alongside hls4ml. It creates its own child run, traces the same
+- **synthesis** selects the manifest's adapter, builds the generated project and
+  adds resources to the bundle's `params.yml.data.synthesis`. It saves the build
+  outputs and completion record as GitLab artifacts.
+- **mlflow-final** uploads completed build outputs (reports, logs, VHDL and Verilog
+  when generated), replaces the matching child run's `params.yml`, logs its
+  updated metrics and marks the child finished.
+- **alkaid (In-Development)** runs alongside hls4ml. It creates its own child run, traces the same
   HGQ2 winner, generates pipelined RTL candidates, selects one using surrogate
   constraints and passes its build directory to the independent Vivado job.
   Vivado runs out-of-context synthesis, placement and routing using Alkaid's
@@ -213,15 +215,18 @@ attempts to upload partial logs; GitLab also retains its build directory.
 
 See [the project guide](project/README.md) for the model schema and objective API.
 The infrastructure does not hardcode an algorithm, input name, class count or
-objective. The supplied default dataset loader supports one input/output with
-NPZ arrays `X` and `y`; other datasets may provide a `meta.dataset_factory` entry
-point. Projects supply the architecture and custom callbacks; the installed
+objective. Each project must provide a dataset class selected by
+`meta.dataset_factory: dataset.py:NpzDataset`. The example class reads NPZ arrays
+`X` and `y`; storage formats and preprocessing belong to the project. Existing
+factory functions with the same constructor arguments remain supported. See
+[the dataset adapter contract](project/README.md#dataset-adapter-contract).
+Projects supply the architecture and custom callbacks; the installed
 ML Utils/Keras libraries must support their layers. Custom Keras classes must be
 registered/importable in the conversion environment via
 `meta.conversion.custom_objects_modules`.
 
 Training currently supports the ML Utils/Keras trainer, not arbitrary training
-libraries. The shipped hardware paths are hls4ml → Vitis and Alkaid → Vivado.
+libraries. The hardware paths are hls4ml → Vitis and Alkaid → Vivado (In-Development).
 Neither supports every trainable Keras model. A new hardware backend requires an infrastructure
 adapter and a runner image containing its tools.
 
@@ -257,7 +262,7 @@ conversion jobs explicitly select `hls4ml` or `alkaid` and both belong to the
 `conversion` stage. The synthesis jobs receive only their matching conversion
 artifacts and child run IDs; neither waits for the other backend.
 
-### Alkaid settings
+### Alkaid settings (In-Development)
 
 Keep the HGQ2 winner and training objective unchanged. `meta.alkaid` controls only
 hardware generation; it inherits `part` and `clock_period` from `meta.conversion`
@@ -399,3 +404,38 @@ The builder requires Python 3.9+, Apptainer, and Skopeo when a definition needs
 to be generated. It builds directly at the requested output path and verifies
 the output size and modification time. Its implementation now belongs to
 Docker builder; `arun` and `ashell` remain framework launch commands.
+
+### Shared synthesis interface
+
+Both conversion paths already call `scripts/synthesis.py --bundle <directory>`.
+The bundle's `manifest.json` selects `synthesis_backend` (`vitis` or `vivado`),
+`build_dir`, settings and the owning MLflow run. The common runner validates the
+bundle, dispatches `synthesize(build_dir, settings)` and records numeric results
+in the local params.yml. CI passes `--defer-publish` so the final publisher
+uploads completed artifacts and metrics. Tool commands remain in small
+backend adapters because Vitis HLS and Vivado consume different build inputs.
+
+CI currently has two jobs in the same `synthesis` stage. These can share a hidden
+job template containing the image, timeout, script and artifacts; each conversion
+path then only supplies its `needs` dependency and bundle path. Keeping separate
+job instances preserves parallel execution, independent failures and the correct
+conversion-specific MLflow dotenv credentials/run ID. A single job downloading
+both dotenv reports would need explicit per-bundle run IDs to avoid collisions.
+The recommended next step is this shared template, without merging the two runs.
+
+### Final MLflow publication after synthesis
+
+The `mlflow-final` stage publishes completed synthesis results using the shared
+`scripts/mlflow_synthesis_publish.py` runner. Each backend has a separate job
+that downloads only its own synthesis bundle and child run ID. It uploads the
+whole generated build directory under `synthesis/`, including VHD/VHDL/Verilog
+files and reports, plus the synthesis environment record. The updated
+`params.yml` replaces that child run's root artifact and its numeric values are
+logged as metrics. The original trained winner's parent run is preserved.
+
+A completion record and matching manifest run ID are required before publishing.
+A child is marked succeeded/FINISHED only after upload completes. Retry the
+publication job to retry uploads without rerunning synthesis. Failed synthesis
+keeps partial logs in MLflow and GitLab artifacts, but does not execute its final
+publisher. Each backend can publish after its own synthesis succeeds without
+waiting for the other path; Alkaid remains (In-Development).

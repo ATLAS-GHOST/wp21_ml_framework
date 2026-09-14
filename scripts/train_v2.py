@@ -21,7 +21,7 @@ from wp21_train.callbacks.training_callbacks import MLUtilsCallbackFactory
 framework_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 project_dir = os.path.join(framework_root, "project")
 
-from npz_dataset import NpzDataset
+from project_dataset import load_dataset
 
 params_file = os.path.join(project_dir, "params.yml")
 
@@ -37,14 +37,9 @@ params_adapter = yml_adapter(os.path.splitext(params_file)[0])
 data_section, meta_section = params_adapter.read_data()
 meta_cfg = meta_section["meta"]
 cuts = meta_cfg.get("cuts", {})
-data_paths = {
-    key: str(Path(project_dir) / value)
-    for key, value in meta_cfg["data_paths"].items()
-}
 make_objective = load_objective_factory(project_dir, meta_cfg)
 with open(Path(project_dir) / meta_cfg["model_config"]) as stream:
     model_cfg = yaml.safe_load(stream)
-input_name = next(iter(model_cfg["inputs"]))
 import tensorflow as tf
 tf.keras.utils.set_random_seed(meta_cfg.get("seed", model_cfg.get("random_state", 42)))
 
@@ -52,21 +47,7 @@ tf.keras.utils.set_random_seed(meta_cfg.get("seed", model_cfg.get("random_state"
 # Dataset
 # ---------------------------------------------------------
 
-if meta_cfg.get("dataset_factory"):
-    from project_objective import load_project_callable
-    dataset = load_project_callable(project_dir, meta_cfg["dataset_factory"])(
-        Path(project_dir), meta_cfg, model_cfg
-    )
-else:
-    if len(model_cfg["inputs"]) != 1 or len(model_cfg["outputs"]) != 1:
-        raise ValueError("Multiple inputs/outputs require meta.dataset_factory")
-    dataset = NpzDataset(
-        train_path=data_paths["train_path"],
-        val_path=data_paths["val_path"],
-        test_path=data_paths.get("test_path"),
-        input_name=input_name,
-        seed=meta_cfg.get("seed", 42),
-    )
+dataset = load_dataset(Path(project_dir), meta_cfg, model_cfg)
 
 # ---------------------------------------------------------
 # Project-supplied optimization callback

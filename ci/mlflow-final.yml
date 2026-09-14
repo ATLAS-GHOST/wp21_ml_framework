@@ -1,0 +1,23 @@
+# One publisher definition, instantiated for each independent child run.
+.mlflow-synthesis-publish:
+  stage: mlflow-final
+  extends: .common-fw-v2
+  script:
+    - set -euo pipefail
+    - python scripts/mlflow_synthesis_publish.py --bundle "$SYNTHESIS_BUNDLE"
+
+mlflow-hls4ml-final:
+  extends: .mlflow-synthesis-publish
+  variables:
+    SYNTHESIS_BUNDLE: conversion/hls4ml
+  needs:
+    - job: synthesis-stage
+      artifacts: true
+
+mlflow-alkaid-final:
+  extends: .mlflow-synthesis-publish
+  variables:
+    SYNTHESIS_BUNDLE: conversion/alkaid
+  needs:
+    - job: alkaid-synthesis-stage
+      artifacts: true
