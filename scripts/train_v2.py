@@ -2,7 +2,7 @@
 import os
 import shutil
 import json
-from run_records import read_params, write_params, winner_metrics, snapshot
+from run_records import read_params, write_params, winner_metrics, snapshot, project_commit
 from pathlib import Path
 import yaml
 
@@ -24,6 +24,7 @@ project_dir    = os.path.join(framework_root, "project")
 from project_dataset import load_dataset
 
 params_file = os.path.join(project_dir, "params.yml")
+project_sha = project_commit(framework_root)
 
 pareto_root = os.path.join(framework_root, "out", "qat_pareto")
 shutil.rmtree(pareto_root, ignore_errors=True)
@@ -95,8 +96,9 @@ print(final_result)
 
 print("\nTrain script passed.")
 # Record the selected epoch/checkpoint, not the last epoch of another trial.
-params         = read_params(params_file)
-params['data'] = winner_metrics(winner, tuner.trials[winner['trial']], meta_cfg['objective'])
+params                               = read_params(params_file)
+params['data']                       = winner_metrics(winner, tuner.trials[winner['trial']], meta_cfg['objective'])
+params['data']['project_commit_sha'] = project_sha
 write_params(Path(framework_root) / 'out/params.yml', params)
 records = [dict(number=i, params=t.params, score=float(t.score.score),
                 best_epoch=t.best_epoch,

@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import tarfile
@@ -20,7 +21,7 @@ def read_params(path):
     if not isinstance(params, dict) or not isinstance(params.get('meta'), dict):
         raise ValueError('params.yml must contain mappings data and meta')
     if not isinstance(params.get('data'), dict):
-        raise ValueError('params.yml.data must be a mapping of numeric metrics')
+        raise ValueError('params.yml.data must be a mapping of metrics and project provenance')
     return params
 
 
@@ -29,6 +30,10 @@ def metrics(data, prefix=''):
     for key, value in data.items():
         if not isinstance(key, str) or not key or '/' in key:
             raise ValueError('Metric keys must be nonempty strings without slashes')
+        if not prefix and key == 'project_commit_sha':
+            if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', value):
+                raise ValueError('data.project_commit_sha must be a full Git commit SHA')
+            continue
         name = f'{prefix}/{key}' if prefix else key
         if isinstance(value, dict):
             result.update(metrics(value, name))
@@ -47,6 +52,8 @@ def write_params(path, params):
 def publish_params(client, run_id, path, step):
     params = read_params(path)
     values = metrics(params['data'])
+    if 'project_commit_sha' in params['data']:
+        client.set_tag(run_id, 'project.commit_sha', params['data']['project_commit_sha'])
     # Same artifact path deliberately replaces the previous params.yml snapshot.
     client.log_artifact(run_id, str(path))
     for name, value in values.items():
@@ -82,15 +89,35 @@ def environment(path):
     Path(path).write_text(json.dumps(record, indent=2))
 
 
+def project_commit(root):
+    """Return the pinned CI gitlink, or the actual project checkout for local runs.
+
+    Do not run rev-parse inside an artifact-only project directory: Git would
+    walk upwards and incorrectly return the framework repository's HEAD.
+    """
+    root = Path(root).resolve()
+    if os.getenv('CI') != 'true' and (root / 'project/.git').exists():
+        proc = subprocess.run(['git', '-C', str(root / 'project'), 'rev-parse', 'HEAD'],
+                              capture_output=True, text=True)
+        if proc.returncode == 0:
+            return proc.stdout.strip()
+    proc   = subprocess.run(['git', '-C', str(root), 'ls-tree', 'HEAD', '--', 'project'],
+                          capture_output=True, text=True)
+    fields = proc.stdout.split()
+    if proc.returncode == 0 and len(fields) >= 3 and fields[0] == '160000':
+        return fields[2]
+    raise ValueError('Cannot determine project commit; use a committed project submodule')
+
+
 def snapshot(root, output, params):
-    """Archive actual sources/data, including dirty working files, excluding Git metadata."""
+    """Archive infrastructure and runtime sources; project inputs are identified by Git SHA."""
     root, output = Path(root), Path(output)
     staging      = output / 'reproduce'
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
     ignore = shutil.ignore_patterns('.git', '__pycache__', '*.pyc', '.venv')
-    for name in ['project', 'scripts', 'ci']:
+    for name in ['scripts', 'ci']:
         shutil.copytree(root / name, staging / name, ignore=ignore)
     # Capture the installed packages used by this image, not an unrelated gitlink.
     for name in ['wp21_train', 'wp21_ml_utils']:
@@ -100,34 +127,14 @@ def snapshot(root, output, params):
         shutil.copytree(Path(next(iter(spec.submodule_search_locations))),
                         staging / 'installed_packages' / name, ignore=ignore)
     shutil.copy2(root / '.gitlab-ci.yml', staging / '.gitlab-ci.yml')
-    # External inputs are copied into the archive and paths made portable.
-    portable = read_params(root / 'project/params.yml')
-    for key, value in portable['meta']['data_paths'].items():
-        source = (root / 'project' / value).resolve()
-        target = staging / 'project/data' / f'{key}{source.suffix}'
-        target.parent.mkdir(exist_ok=True)
-        shutil.copy2(source, target)
-        portable['meta']['data_paths'][key] = str(target.relative_to(staging / 'project'))
-    source = (root / 'project' / portable['meta']['model_config']).resolve()
-    shutil.copy2(source, staging / 'project/model.yml')
-    portable['meta']['model_config'] = 'model.yml'
-    write_params(staging / 'project/params.yml', portable)
+    write_params(staging / 'params.yml', params)
     for name in ['winner.yml', 'winner.keras', 'trials.json']:
         shutil.copy2(output / name, staging / name)
     environment(staging / 'environment.json')
-    commits = {}
-    for name in ['.', 'project']:
-        proc          = subprocess.run(['git', '-C', str(root / name), 'rev-parse', 'HEAD'],
-                              capture_output=True, text=True)
-        commits[name] = proc.stdout.strip() if proc.returncode == 0 else None
-    if commits['.'] is None:
-        commits['.'] = os.getenv('CI_COMMIT_SHA')
-    if commits['project'] is None:
-        proc   = subprocess.run(['git', '-C', str(root), 'ls-tree', 'HEAD', 'project'],
-                              capture_output=True, text=True)
-        fields = proc.stdout.split()
-        if len(fields) >= 3 and fields[0] == '160000':
-            commits['project'] = fields[2]
+    proc    = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
+                          capture_output=True, text=True)
+    commits = {'.': proc.stdout.strip() if proc.returncode == 0 else os.getenv('CI_COMMIT_SHA'),
+               'project': params['data']['project_commit_sha']}
     (staging / 'commits.json').write_text(json.dumps(commits, indent=2))
     checksums = {}
     for path in sorted(staging.rglob('*')):

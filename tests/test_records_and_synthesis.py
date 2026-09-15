@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from run_records import metrics, publish_params, read_params, write_params, winner_metrics, snapshot
+from run_records import metrics, publish_params, read_params, write_params, winner_metrics, snapshot, project_commit
 from synthesis import execute
 from synthesis_backends.vitis import parse_report
 
@@ -19,6 +19,44 @@ class RecordTests(unittest.TestCase):
         for value in [float('nan'), float('inf'), '42', True, [1]]:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 metrics({'bad': value})
+
+    def test_project_sha_is_preserved_as_tag_not_metric(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'params.yml'
+            params = {'data': {'score': 0.9, 'project_commit_sha': 'a' * 40}, 'meta': {}}
+            write_params(path, params)
+            client = Mock()
+            publish_params(client, 'run', path, step=1)
+            self.assertEqual(read_params(path), params)
+            client.set_tag.assert_called_once_with('run', 'project.commit_sha', 'a' * 40)
+            client.log_metric.assert_called_once_with('run', 'score', 0.9, step=1)
+            with self.assertRaises(ValueError):
+                metrics({'project_commit_sha': 'not-a-sha'})
+
+    def test_artifact_project_uses_framework_gitlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'project').mkdir()
+            response = SimpleNamespace(returncode=0, stdout='160000 commit ' + 'b' * 40 + '\tproject\n')
+            with patch('run_records.subprocess.run', return_value=response) as run:
+                self.assertEqual(project_commit(root), 'b' * 40)
+            self.assertIn('ls-tree', run.call_args.args[0])
+            with patch('run_records.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='')):
+                with self.assertRaises(ValueError):
+                    project_commit(root)
+
+    def test_ci_uses_pinned_gitlink_even_with_project_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'project').mkdir()
+            (root / 'project/.git').write_text('gitdir: unused')
+            response = SimpleNamespace(returncode=0, stdout='160000 commit ' + 'c' * 40 + '\tproject\n')
+            with patch.dict('os.environ', {'CI': 'true'}), patch('run_records.subprocess.run', return_value=response) as run:
+                self.assertEqual(project_commit(root), 'c' * 40)
+                self.assertIn('ls-tree', run.call_args.args[0])
+            with patch.dict('os.environ', {'CI': 'false'}), patch('run_records.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='d' * 40)) as run:
+                self.assertEqual(project_commit(root), 'd' * 40)
+                self.assertIn('rev-parse', run.call_args.args[0])
 
     def test_winner_metrics_use_retained_weights_epoch(self):
         trial = SimpleNamespace(best_epoch=0, history={'score': [0.9, 0.5], 'loss': [0.2, 0.8]})
@@ -62,7 +100,7 @@ class RecordTests(unittest.TestCase):
             (bundle / 'manifest.json').write_text(json.dumps({
                 'schema_version': 1, 'run_id': 'child', 'build_dir': 'design',
                 'synthesis_backend': 'vitis'}))
-            write_params(bundle / 'params.yml', {'data': {'score': 0.95}, 'meta': {}})
+            write_params(bundle / 'params.yml', {'data': {'score': 0.95, 'project_commit_sha': 'e' * 40}, 'meta': {}})
             client = Mock()
             backend = Mock()
             backend.synthesize.return_value = {'LUT': 10}
@@ -77,6 +115,8 @@ class RecordTests(unittest.TestCase):
             client.log_artifact.assert_any_call('child', str(bundle / 'params.yml'))
             client.log_metric.assert_any_call('child', 'synthesis/LUT', 10.0, step=1)
             client.set_terminated.assert_called_once_with('child', status='FINISHED')
+            self.assertEqual(read_params(bundle / 'params.yml')['data']['project_commit_sha'], 'e' * 40)
+            client.set_tag.assert_any_call('child', 'project.commit_sha', 'e' * 40)
             # Publication retry does not invoke the synthesis tool again.
             publish(bundle, 'child', Mock())
             backend.synthesize.assert_called_once()
@@ -113,7 +153,7 @@ class RecordTests(unittest.TestCase):
                          '</PerformanceEstimates></Report>')
             self.assertEqual(parse_report(p), {'LUT': 12, 'FF': 20, 'DSP': 3, 'BRAM': 1, 'latency_cycles': 8})
 
-    def test_snapshot_contains_data_sources_and_hashes(self):
+    def test_snapshot_records_project_commit_without_copying_project(self):
         import tarfile
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -122,7 +162,7 @@ class RecordTests(unittest.TestCase):
             (root / '.gitlab-ci.yml').write_text('stages: []')
             (root / 'project/data/train.npz').write_bytes(b'dataset-content')
             (root / 'project/model.yml').write_text('inputs: {}')
-            params = {'data': {}, 'meta': {'data_paths': {'train_path': 'data/train.npz'}, 'model_config': 'model.yml'}}
+            params = {'data': {'project_commit_sha': 'a' * 40}, 'meta': {'data_paths': {'train_path': 'data/train.npz'}, 'model_config': 'model.yml'}}
             write_params(root / 'project/params.yml', params)
             for name in ['winner.yml', 'winner.keras', 'trials.json']:
                 (root / 'out' / name).write_text('winner')
@@ -138,8 +178,10 @@ class RecordTests(unittest.TestCase):
                 self.assertIn('reproduce/installed_packages/wp21_train/__init__.py', archive.getnames())
                 self.assertIn('reproduce/installed_packages/wp21_ml_utils/__init__.py', archive.getnames())
                 self.assertNotIn('reproduce/wp21_train', archive.getnames())
-                content = archive.extractfile('reproduce/project/data/train_path.npz').read()
-                self.assertEqual(content, b'dataset-content')
+                self.assertFalse(any(name.startswith('reproduce/project') for name in archive.getnames()))
+                commits = json.load(archive.extractfile('reproduce/commits.json'))
+                self.assertEqual(commits['project'], 'a' * 40)
+                self.assertIn('reproduce/params.yml', archive.getnames())
 
 
 if __name__ == '__main__':
