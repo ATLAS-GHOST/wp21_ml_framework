@@ -1,16 +1,26 @@
 synthesis-stage:
   stage: synthesis
-  extends: .common-fw-v2
-  timeout: 3h
+  extends: .common-synthesis
+  variables:
+    SYNTHESIS_BUNDLE: conversion/hls4ml
   needs:
     - job: hls4ml-stage
       artifacts: true
-  script:
-    - set -euo pipefail
-    - python scripts/synthesis.py --bundle conversion/hls4ml --defer-publish
-  artifacts:
-    when: always
-    paths: [conversion/hls4ml/]
-    reports:
-      dotenv: conversion/hls4ml/run.env
-    expire_in: 7 days
+
+alkaid-synthesis-stage:
+  stage: synthesis
+  extends: .common-synthesis
+  variables:
+    SYNTHESIS_BUNDLE: conversion/alkaid
+  needs:
+    - job: alkaid-stage
+      artifacts: true
+
+da4ml-synthesis-stage:
+  stage: synthesis
+  extends: .common-synthesis
+  variables:
+    SYNTHESIS_BUNDLE: conversion/da4ml
+  needs:
+    - job: da4ml-stage
+      artifacts: true

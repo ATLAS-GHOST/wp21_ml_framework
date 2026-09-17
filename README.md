@@ -9,6 +9,13 @@ CI scripts for publication, conversion and synthesis.
 Start with local development below. Opt into CI when your project is ready;
 using the workspace does not require publishing every experiment to MLflow.
 
+CI uses the `ml_dev` image with a separate environment per task. It installs
+WP21 Train from PyPI (currently pinned to 0.9.0). Project features introduced only
+in the local development checkout—such as external HGQ2 configuration,
+`length_range` and the new custom-object hook—require a published release that
+supports them before those projects can run unchanged. Alkaid's HGQ2 integration
+also remains In-Development; see [runtime limitations](docs/pipeline.md#runtime-configuration).
+
 ## Download the workspace
 
 Clone your framework fork, then initialize its components:
@@ -33,7 +40,9 @@ wp21_ml_framework/
 └── out/           # Generated training results
 ```
 
-For local containers, run `source setup.sh` and follow the configuration prompts.
+For local containers, run `source setup.sh config.yml`, then `wp21 help` and
+`wp21 check`. Use `wp21 shell docker` or `wp21 shell apptainer`; `wp21 clean`
+restores the shell before switching configurations.
 See [container setup and commands](docs/containers.md) for Docker, Apptainer,
 mount paths and Kubeflow. Launcher configuration is separate from project
 params.yml. CI uses packages installed in its images, not automatically the
@@ -73,7 +82,7 @@ To begin editing from that revision, create a project branch with
 changed and publish both repository updates:
 
 ```bash
-git -C project add model.yml params.yml dataset.py objective.py
+git -C project add model.yml hgq2.yml params.yml dataset.py objective.py
 git -C project commit -m "Configure my model and data"
 git -C project push -u origin my-model
 git add .gitmodules project
@@ -92,6 +101,8 @@ represent uncommitted changes; use committed inputs for traceable results.
 | File/component | Purpose and reference |
 | --- | --- |
 | `model.yml` | ML Utils architecture, inputs, outputs, loss, training and search specifications: [model reference](project/docs/model.md) |
+| `custom_layers.py` (optional) | Project-owned custom layers/models, registered through `meta.custom_objects_factory`: [custom model instructions](project/docs/model.md#custom-python-layersmodels) |
+| `hgq2.yml` | Optional HGQ2 settings referenced by `model.yml`: [HGQ2 configuration](project/docs/hgq2.md) |
 | `params.yml` | Model/data paths, entry points, search settings and objective name/direction: [parameter reference](project/docs/parameters.md) |
 | `dataset.py` or configured dataset module | Project-owned file reading and preprocessing: [dataset contract](project/docs/datasets.md) |
 | `objective.py` | Project-owned callback construction and scoring: [objective examples](project/docs/objectives.md) |
@@ -118,14 +129,18 @@ variables and tools. A local filesystem path is not automatically available to
 a CI runner; every dataset must be accessible there.
 
 ```text
-setup → train → mlflow-post
-                 ├→ hls4ml conversion → synthesis → final MLflow publication
-                 └→ Alkaid conversion → synthesis → final MLflow publication
-                    (In-Development)
+setup → helper checks → train → MLflow winner
+                                ├→ hls4ml → Vitis synthesis ──┐
+                                ├→ da4ml  → Vivado synthesis ├→ final MLflow collection
+                                └→ Alkaid → Vivado synthesis ┘
+                                   (In-Development)
 ```
 
-Both hardware paths currently run in CI. Alkaid is still in development; changing
-which jobs run belongs in ci/. Successful model training does not guarantee that
+The three paths are independent. Final publication collects completed designs
+and each backend's params.yml under the winner run's `backends/<name>/` and
+updates their linked child runs. A failed backend produces a partial status and
+a failed job while the other completed backends can still be published.
+Successful model training does not guarantee that
 its layers are supported by a hardware converter. The
 [pipeline reference](docs/pipeline.md) describes images, conversion options,
 MLflow child runs and artifact handling.

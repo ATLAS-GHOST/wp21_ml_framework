@@ -1,11 +1,32 @@
-.common-train-v2:
-  image: registry.cern.ch/atlas-ngt-wp21/train_v2
+.common-ml-dev:
+  image: registry.cern.ch/atlas-ngt-wp21/ml_dev:latest
+  before_script:
+    - set -euo pipefail
+    - source /etc/profile.d/wp21-environments.sh
+    - wp21_service activate "$WP21_ENV"
+
+.common-ml-dev-gpu:
+  extends: .common-ml-dev
   tags: [cern-nextgen-nvidia]
 
-.common-train-v2-cpu:
-  extends: .common-train-v2
+.common-ml-dev-cpu:
+  extends: .common-ml-dev
   tags: [cern-nextgen-cpu]
 
-.common-fw-v2:
-  image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
-  tags: [cern-nextgen-highfrequency-3.8-4c]
+.common-synthesis:
+  extends: .common-ml-dev-cpu
+  timeout: 3h
+  variables:
+    WP21_ENV: mlflow-env
+  script:
+    - |
+      if [[ -n "${SYNTHESIS_SETTINGS:-}" ]]; then
+        set +u
+        source "$SYNTHESIS_SETTINGS"
+        set -u
+      fi
+    - '"$CONDA_PREFIX/bin/python" scripts/synthesis.py --bundle "$SYNTHESIS_BUNDLE" --defer-publish'
+  artifacts:
+    when: always
+    paths: [conversion/]
+    expire_in: 7 days

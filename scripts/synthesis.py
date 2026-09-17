@@ -47,7 +47,9 @@ def main():
     parser.add_argument('--bundle', default='conversion')
     parser.add_argument('--defer-publish', action='store_true')
     args = parser.parse_args()
-    execute(Path(args.bundle), os.environ['MLFLOW_RUN_ID'], MlflowClient(), args.defer_publish)
+    bundle = Path(args.bundle)
+    run_id = json.loads((bundle / 'manifest.json').read_text())['run_id']
+    execute(bundle, run_id, MlflowClient(), args.defer_publish)
 
 
 if __name__ == '__main__':

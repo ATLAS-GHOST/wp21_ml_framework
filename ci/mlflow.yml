@@ -1,24 +1,14 @@
 mlflow-post-stage:
   stage: mlflow-post
-  extends: .common-train-v2-cpu
+  extends: .common-ml-dev-cpu
+  variables:
+    WP21_ENV: mlflow-env
 
   needs:
     - job: train-stage
       artifacts: true
 
   script:
-    - set -euo pipefail
-
-    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' out/params.yml)
-    - test -n "$MY_ENV"
-    - 'echo "Activating environment: $MY_ENV"'
-    # Third-party Conda hooks may read unset variables (e.g. JULIA_DEPOT_PATH).
-    - |
-      set +u
-      source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
-      conda activate "$MY_ENV"
-      set -u
-
     - python scripts/ml_flow_publish.py
 
   artifacts:

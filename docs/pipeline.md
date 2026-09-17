@@ -7,13 +7,14 @@ a push to the project repository alone does not update the framework pointer.
 The current CI also runs on other framework changes.
 
 ```text
-setup → train → mlflow-post
-                 ├→ hls4ml-stage → synthesis-stage → mlflow-hls4ml-final
-                 └→ alkaid-stage → alkaid-synthesis-stage → mlflow-alkaid-final
-                    (In-Development)
+setup → helper checks → train → mlflow-post
+                                ├→ hls4ml-stage → synthesis-stage ─────────┐
+                                ├→ da4ml-stage → da4ml-synthesis-stage ───┼→ mlflow-final-stage
+                                └→ alkaid-stage → alkaid-synthesis-stage ─┘
+                                   (In-Development)
 ```
 
-- **setup** fetches the project at its pinned commit using the GitLab job token.
+- **setup** fetches project and Docker-builder at their pinned commits using the GitLab job token.
 - **train** uses `model.yml`, `params.yml` and the project objective callback to
   tune/select/finalize a model. It writes the selected trial/epoch metrics into
   `out/params.yml.data`, plus the winner, trial histories and reproduction archive.
@@ -23,12 +24,19 @@ setup → train → mlflow-post
   the parent training run and dispatches the hls4ml adapter. The supplied adapter generates a Vitis HLS
   project with `graph.write()`; it does not compile or synthesize the hardware.
   It records a manifest and passes the portable `conversion/` directory onward.
+- **da4ml** creates an independent child and writes an RTL/Vivado project from
+  the saved winner using da4ml 0.5.2. It does not fit or synthesize the model.
 - **synthesis** selects the manifest's adapter, builds the generated project and
   adds resources to the bundle's `params.yml.data.synthesis`. It saves the build
   outputs and completion record as GitLab artifacts.
 - **mlflow-final** uploads completed build outputs (reports, logs, VHDL and Verilog
   when generated), replaces the matching child run's `params.yml`, logs its
-  updated metrics and marks the child finished.
+  updated metrics and marks the child finished. It also uploads each completed
+  bundle under the parent winner run at `backends/hls4ml/`, `backends/da4ml/`
+  or `backends/alkaid/`, keeping their params.yml files separate. The parent
+  winner artifacts stay at the root. `backend-publication.json` records results.
+  Missing/failed backends leave `pipeline.hardware_status=partial` and a failed
+  final job; completed backends are still uploaded.
 - **alkaid (In-Development)** runs alongside hls4ml. It creates its own child run, traces the same
   HGQ2 winner, generates pipelined RTL candidates, selects one using surrogate
   constraints and passes its build directory to the independent Vivado job.
@@ -59,8 +67,8 @@ registered/importable in the conversion environment via
 `meta.conversion.custom_objects_modules`.
 
 Training currently supports the ML Utils/Keras trainer, not arbitrary training
-libraries. The hardware paths are hls4ml → Vitis and Alkaid → Vivado (In-Development).
-Neither supports every trainable Keras model. A new hardware backend requires an infrastructure
+libraries. The hardware paths are hls4ml → Vitis, da4ml → Vivado and Alkaid → Vivado (In-Development).
+These converters do not support every trainable Keras model. A new hardware backend requires an infrastructure
 adapter and a runner image containing its tools.
 
 `meta.conversion` configures conversion, for example:
@@ -91,9 +99,32 @@ raise on failure and leave output files/logs under `build_dir`. The synthesis ru
 publisher handles completed artifact upload and MLflow metrics. It imports
 neither hls4ml nor TensorFlow. Another converter can target the same synthesis
 adapter, or introduce another adapter without changing the runner. The current
-conversion jobs explicitly select `hls4ml` or `alkaid` and both belong to the
+conversion jobs explicitly select `hls4ml`, `da4ml` or `alkaid` and all belong to the
 `conversion` stage. The synthesis jobs receive only their matching conversion
-artifacts and child run IDs; neither waits for the other backend.
+artifacts. Synthesis/publication read each child ID from its manifest, avoiding
+dotenv collisions between parallel jobs. No synthesis job waits for another backend.
+
+### da4ml settings
+
+`meta.da4ml` inherits part, clock_period and custom_objects_modules from
+meta.conversion. hls4ml precision settings do not leak into this adapter.
+
+```yaml
+meta:
+  conversion:
+    part: xcu250-figd2104-2L-e
+    clock_period: 5
+  da4ml:
+    flavor: vhdl
+    # inputs_kif: [1, 2, 6]  # optional sign/integer/fractional widths
+    # solver_options: {}    # forwarded to da4ml.trace_model
+```
+
+The adapter uses trace_model → comb_trace → RTLModel.write. It targets da4ml
+0.5.2 from the image and delegates the generated build_vivado_prj.tcl to the
+same Vivado synthesis adapter as Alkaid. Input widths must reflect the model's
+quantization; these are not latency units. No extra optimization/retraining
+loop is introduced by this conversion stage.
 
 ### Alkaid settings (In-Development)
 
@@ -192,62 +223,39 @@ and branch gets its own experiment and each execution its own run ID. The
 tracking service must allow artifact replacement for `params.yml`. No endpoint
 or account has been provisioned by this migration.
 
-Training, initial winner publication and conversion use the `train_v2` image and Conda environment
-named by `meta.env_name` (`test_env` in the example). Training, initial publication and
-hls4ml use native image packages. Only the Alkaid conversion job installs packages:
-it creates `.alkaid-venv` with access to the image's packages, then installs
-`alkaid==0.8.1` and `numpy>=1.26.4,<2` there. This accommodates Alkaid's NumPy
-requirement without upgrading the shared image or other jobs. The exact installed
-versions are captured in the conversion environment artifact. There is no training
-submodule checkout during CI.
-Build and publish the updated `train_v2` image before running these projects.
-Conversion additionally requires hls4ml and model-layer registrations. Both synthesis jobs use the existing FPGA image, with a three-hour timeout each;
-Alkaid additionally requires the Vivado executable/license in that image.
-Synthesis requires Python, PyYAML, MLflow and the synthesis tool, but not
-TensorFlow or hls4ml. Final publication uses the same CPU image and requires
-Python, PyYAML, MLflow and tracking/artifact-store access. Images and runner tags live in `ci/_shared.yml`. The image determines the
-`wp21_train` and `wp21_ml_utils` versions; installed versions are recorded per
-stage. GitLab job-token read access to the project submodule is required.
+All jobs use `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`. Environment
+selection is fixed per task in ci/ and no longer reads meta.env_name:
 
-Publish project changes before committing its new gitlink in the framework.
-The standalone `docker/`, `apptainer/`, `setup.sh` and root `config.yml` workflows
-remain available. Root `config.yml` configures the launcher; project `params.yml`
-configures the pipeline.
+| Task | Environment |
+| --- | --- |
+| Training | train-env |
+| hls4ml conversion | hls4ml-env |
+| da4ml conversion | da4ml-env |
+| Alkaid conversion | alkaid-env |
+| Setup, helper checks, publication, synthesis controller | mlflow-env |
 
-### Shared synthesis interface
+No CI job installs Alkaid or builds WP21 Train from source. WP21 Train is the
+image's pinned PyPI 0.9.0 release. The current development project uses features
+not in that release (external HGQ2 YAML, length_range and the new custom-object
+hook). Publish a compatible WP21 Train release and update the image pin before
+using those features unchanged. CI does not silently substitute the checkout.
 
-Both conversion paths already call `scripts/synthesis.py --bundle <directory>`.
-The bundle's `manifest.json` selects `synthesis_backend` (`vitis` or `vivado`),
-`build_dir`, settings and the owning MLflow run. The common runner validates the
-bundle, dispatches `synthesize(build_dir, settings)` and records numeric results
-in the local params.yml. CI passes `--defer-publish` so the final publisher
-uploads completed artifacts and metrics. Tool commands remain in small
-backend adapters because Vitis HLS and Vivado consume different build inputs.
+Alkaid 0.8.1 expects an HGQ plugin absent from HGQ2 0.1.8, which ML Utils 0.1.0
+pins. Thus this pinned stack cannot yet convert an HGQ winner through Alkaid;
+a coordinated upstream package upgrade is required. Its failure is reported
+while completed hls4ml/da4ml results can still be published.
 
-CI currently has two jobs in the same `synthesis` stage. These can share a hidden
-job template containing the image, timeout, script and artifacts; each conversion
-path then only supplies its `needs` dependency and bundle path. Keeping separate
-job instances preserves parallel execution, independent failures and the correct
-conversion-specific MLflow dotenv credentials/run ID. A single job downloading
-both dotenv reports would need explicit per-bundle run IDs to avoid collisions.
-The recommended next step is this shared template, without merging the two runs.
+Training retains the cern-nextgen-nvidia runner tag. CPU jobs use
+cern-nextgen-cpu. Synthesis runners must additionally expose working Vitis HLS
+and Vivado installations/licences: they are not included in ml_dev. Set
+SYNTHESIS_SETTINGS to a mounted vendor settings.sh when necessary; otherwise
+the tools must be on PATH or at the supported /opt/Xilinx/2024.1 locations in
+the adapters. Both training and synthesis have three-hour timeouts. Configure
+runner tags/mounts in ci/_shared.yml for your infrastructure.
 
-### Final MLflow publication after synthesis
-
-The `mlflow-final` stage publishes completed synthesis results using the shared
-`scripts/mlflow_synthesis_publish.py` runner. Each backend has a separate job
-that downloads only its own synthesis bundle and child run ID. It uploads the
-whole generated build directory under `synthesis/`, including VHD/VHDL/Verilog
-files and reports, plus the synthesis environment record. The updated
-`params.yml` replaces that child run's root artifact and its numeric values are
-logged as metrics. The original trained winner's parent run is preserved.
-
-A completion record and matching manifest run ID are required before publishing.
-A child is marked succeeded/FINISHED only after upload completes. Retry the
-publication job to retry uploads without rerunning synthesis. Failed synthesis
-keeps partial logs in MLflow and GitLab artifacts, but does not execute its final
-publisher. Each backend can publish after its own synthesis succeeds without
-waiting for the other path; Alkaid remains (In-Development).
-
+Push the updated Docker-builder submodule revision before pushing the framework
+gitlink. Setup fetches it for local launcher helper tests; runtime commands come
+from the published image. The setup job uses CI_JOB_TOKEN, so private project
+and Docker-builder repositories must allow the framework's job token.
 
 [Back to the framework guide](../README.md)

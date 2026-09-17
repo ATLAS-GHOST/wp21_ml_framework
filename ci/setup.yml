@@ -1,17 +1,19 @@
 setup-stage:
   stage: setup-ci
-  extends: .common-fw-v2
+  extends: .common-ml-dev-cpu
+  variables:
+    WP21_ENV: mlflow-env
   script:
     - set -euo pipefail
     # The runner checkout can be owned by a different UID than the job container.
     - git config --global --add safe.directory "$CI_PROJECT_DIR"
     - git config --global url."https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.cern.ch/".insteadOf "https://gitlab.cern.ch/"
-    - git submodule sync -- project
-    - git submodule update --init project
+    - git submodule sync -- project docker
+    - git submodule update --init project docker
     - test -f project/model.yml
     - test -f project/params.yml
     - test -f project/objective.py
   artifacts:
-    paths: [project/]
-    exclude: [project/.git]
+    paths: [project/, docker/common/]
+    exclude: [project/.git, docker/.git]
     expire_in: 2 days

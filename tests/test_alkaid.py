@@ -79,11 +79,14 @@ proc get_property {args} {return -0.25}
     def test_ci_synthesis_heads_have_no_cross_dependencies(self):
         import yaml
         root = Path(__file__).resolve().parents[1]
-        hls = yaml.safe_load((root / 'ci/synthesis.yml').read_text())['synthesis-stage']
-        alkaid = yaml.safe_load((root / 'ci/alkaid.yml').read_text())
-        self.assertEqual([n['job'] for n in hls['needs']], ['hls4ml-stage'])
-        self.assertEqual([n['job'] for n in alkaid['alkaid-synthesis-stage']['needs']], ['alkaid-stage'])
-        self.assertIn("'alkaid==0.8.1'", '\n'.join(alkaid['alkaid-stage']['script']))
+        jobs = yaml.safe_load((root / 'ci/synthesis.yml').read_text())
+        for name, backend in [('synthesis-stage', 'hls4ml'), ('alkaid-synthesis-stage', 'alkaid'),
+                              ('da4ml-synthesis-stage', 'da4ml')]:
+            self.assertEqual([n['job'] for n in jobs[name]['needs']], [backend + '-stage'])
+            conversion = yaml.safe_load((root / f'ci/{backend}.yml').read_text())[backend + '-stage']
+            self.assertEqual(conversion['variables']['WP21_ENV'], backend + '-env')
+            self.assertNotIn('pip install', '\n'.join(conversion['script']))
+
 
 
 if __name__ == '__main__':

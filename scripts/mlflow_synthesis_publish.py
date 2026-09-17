@@ -1,7 +1,6 @@
 """Publish a completed synthesis bundle to its existing MLflow child run."""
 import argparse
 import json
-import os
 from pathlib import Path
 
 from hardware import validate_manifest
@@ -36,10 +35,52 @@ def main():
     import mlflow
     from mlflow import MlflowClient
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bundle', required=True)
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--bundle')
+    group.add_argument('--bundles', nargs='+')
+    parser.add_argument('--parent-run-id')
     args = parser.parse_args()
     mlflow.set_tracking_uri(os.environ['MLFLOW_TRACKING_URI'])
-    publish(args.bundle, os.environ['MLFLOW_RUN_ID'], MlflowClient())
+    if args.bundles:
+        if not args.parent_run_id:
+            parser.error('--bundles requires --parent-run-id')
+        publish_all(args.bundles, args.parent_run_id, MlflowClient())
+    else:
+        manifest = json.loads((Path(args.bundle) / 'manifest.json').read_text())
+        publish(args.bundle, manifest['run_id'], MlflowClient())
+
+
+def publish_all(bundles, parent_id, client):
+    """Publish completed children and collect their artifacts on the winner run.
+
+    Child identities come from manifests, not competing dotenv variables. A
+    failed/missing backend does not prevent publishing the others, but produces
+    a partial status and a nonzero job result. The winner stays on the parent.
+    """
+    results = {}
+    for folder in bundles:
+        bundle = Path(folder)
+        name   = bundle.name
+        try:
+            if name not in ('hls4ml', 'alkaid', 'da4ml') or name in results:
+                raise ValueError('Expected a unique bundle for each known backend')
+            manifest = json.loads((bundle / 'manifest.json').read_text())
+            if manifest.get('source_run_id') != parent_id or manifest.get('converter') != name:
+                raise ValueError('Bundle does not belong to this winner/backend')
+            run_id = manifest['run_id']
+            publish(bundle, run_id, client)
+            # Each backend keeps its own params.yml, winner and generated RTL.
+            client.log_artifacts(parent_id, str(bundle), artifact_path=f'backends/{name}')
+            client.set_tag(parent_id, f'pipeline.{name}.run_id', run_id)
+            results[name] = {'status': 'published', 'run_id': run_id}
+        except Exception as error:
+            results[name] = {'status': 'failed', 'error': str(error)}
+    complete = set(results) == {'hls4ml', 'alkaid', 'da4ml'} and all(
+        value['status'] == 'published' for value in results.values())
+    client.log_dict(parent_id, results, 'backend-publication.json')
+    client.set_tag(parent_id, 'pipeline.hardware_status', 'complete' if complete else 'partial')
+    if not complete:
+        raise RuntimeError(f'Not all hardware backends were published: {results}')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-stages: [setup-ci, train, mlflow-post, conversion, synthesis, mlflow-final]
+stages: [setup-ci, checks, train, mlflow-post, conversion, synthesis, mlflow-final]
 
 variables:
   GIT_SUBMODULE_STRATEGY: none
@@ -7,9 +7,11 @@ variables:
 include:
   - local: ci/_shared.yml
   - local: ci/setup.yml
+  - local: ci/checks.yml
   - local: ci/train.yml
   - local: ci/mlflow.yml
   - local: ci/hls4ml.yml
   - local: ci/synthesis.yml
   - local: ci/alkaid.yml
+  - local: ci/da4ml.yml
   - local: ci/mlflow-final.yml

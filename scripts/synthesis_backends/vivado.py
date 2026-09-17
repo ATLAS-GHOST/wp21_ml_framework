@@ -1,4 +1,4 @@
-"""Build Alkaid RTL with Vivado, keeping synthesis/implementation separate from conversion."""
+"""Build converter-generated RTL with Vivado, keeping synthesis/implementation separate from conversion."""
 import json
 from pathlib import Path
 import shutil
@@ -6,7 +6,7 @@ import subprocess
 
 from run_records import metrics
 
-# Alkaid's script includes out-of-context synthesis, placement and routing.
+# The generated script includes out-of-context synthesis, placement and routing.
 REPORT_TCL = '''source build_vivado_prj.tcl
 set output [open pipeline_metrics.json w]
 puts $output "\\{"
@@ -29,9 +29,9 @@ def synthesize(build_dir, settings):
         if candidate.is_file():
             executable = str(candidate)
     if not executable:
-        raise RuntimeError('Vivado must be available for Alkaid RTL synthesis')
+        raise RuntimeError('Vivado must be available for RTL synthesis')
     if not (build_dir / 'build_vivado_prj.tcl').is_file():
-        raise FileNotFoundError('Missing Alkaid Vivado build script')
+        raise FileNotFoundError('Missing generated Vivado build script')
     (build_dir / 'pipeline_build.tcl').write_text(REPORT_TCL)
     version = subprocess.run([executable, '-version'], capture_output=True, text=True)
     (build_dir / 'tool-version.txt').write_text(version.stdout + version.stderr)

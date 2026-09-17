@@ -22,7 +22,7 @@ class RecordTests(unittest.TestCase):
 
     def test_project_sha_is_preserved_as_tag_not_metric(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'params.yml'
+            path   = Path(tmp) / 'params.yml'
             params = {'data': {'score': 0.9, 'project_commit_sha': 'a' * 40}, 'meta': {}}
             write_params(path, params)
             client = Mock()
@@ -59,7 +59,7 @@ class RecordTests(unittest.TestCase):
                 self.assertIn('rev-parse', run.call_args.args[0])
 
     def test_winner_metrics_use_retained_weights_epoch(self):
-        trial = SimpleNamespace(best_epoch=0, history={'score': [0.9, 0.5], 'loss': [0.2, 0.8]})
+        trial  = SimpleNamespace(best_epoch=0, history={'score': [0.9, 0.5], 'loss': [0.2, 0.8]})
         result = winner_metrics({'trial': 2, 'score': 0.9}, trial, 'score')
         self.assertEqual(result['loss'], 0.2)
         self.assertEqual(result['winner_trial'], 2)
@@ -76,8 +76,8 @@ class RecordTests(unittest.TestCase):
                 'schema_version': 1, 'run_id': 'run-123', 'build_dir': 'design',
                 'synthesis_backend': 'other_backend', 'settings': {}}))
             write_params(bundle / 'params.yml', {'data': {'score': 0.95}, 'meta': {}})
-            client = Mock()
-            backend = Mock()
+            client                          = Mock()
+            backend                         = Mock()
             backend.synthesize.return_value = {'LUT': 10, 'latency_cycles': 5}
             with patch('synthesis.adapter', return_value=backend), patch('synthesis.environment'):
                 execute(bundle, 'run-123', client)
@@ -101,8 +101,8 @@ class RecordTests(unittest.TestCase):
                 'schema_version': 1, 'run_id': 'child', 'build_dir': 'design',
                 'synthesis_backend': 'vitis'}))
             write_params(bundle / 'params.yml', {'data': {'score': 0.95, 'project_commit_sha': 'e' * 40}, 'meta': {}})
-            client = Mock()
-            backend = Mock()
+            client                          = Mock()
+            backend                         = Mock()
             backend.synthesize.return_value = {'LUT': 10}
             with patch('synthesis.adapter', return_value=backend), patch('synthesis.environment'):
                 execute(bundle, 'child', client, defer_publish=True)
@@ -134,9 +134,9 @@ class RecordTests(unittest.TestCase):
                 'schema_version': 1, 'run_id': 'r', 'build_dir': 'design',
                 'synthesis_backend': 'vitis'}))
             write_params(bundle / 'params.yml', {'data': {'score': 1}, 'meta': {}})
-            backend = Mock()
+            backend                        = Mock()
             backend.synthesize.side_effect = RuntimeError('tool failed')
-            client = Mock()
+            client                         = Mock()
             with patch('synthesis.adapter', return_value=backend), self.assertRaises(RuntimeError):
                 execute(bundle, 'r', client)
             self.assertEqual(read_params(bundle / 'params.yml')['data'], {'score': 1})
@@ -190,10 +190,10 @@ if __name__ == '__main__':
 class ConversionTests(unittest.TestCase):
     def test_conversion_writes_project_without_running_build(self):
         from converters.hls4ml import convert
-        hls = Mock()
+        hls                                            = Mock()
         hls.utils.config_from_keras_model.return_value = {'LayerName': {}}
-        graph = hls.converters.convert_from_keras_model.return_value
-        tf = Mock()
+        graph                                          = hls.converters.convert_from_keras_model.return_value
+        tf                                             = Mock()
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {'hls4ml': hls, 'tensorflow': tf}):
             result = convert('winner.keras', Path(tmp),
                              {'part': 'test-fpga', 'custom_objects_modules': []})
@@ -202,3 +202,37 @@ class ConversionTests(unittest.TestCase):
         graph.compile.assert_not_called()
         self.assertEqual(result['synthesis_backend'], 'vitis')
         self.assertEqual(result['build_dir'], 'design')
+
+
+class CustomObjectConversionTests(unittest.TestCase):
+    def test_registration_precedes_conversion_and_requires_matching_project(self):
+        import convert
+        for matching in (True, False):
+            with self.subTest(matching=matching), tempfile.TemporaryDirectory() as tmp:
+                order                                 = []
+                register                              = Mock(side_effect=lambda *args: order.append('register'))
+                backend                               = Mock()
+                backend.convert.side_effect           = lambda *args: (order.append('convert') or {})
+                client                                = Mock()
+                client.get_run.return_value           = SimpleNamespace(
+                    info=SimpleNamespace(experiment_id='experiment'), data=SimpleNamespace(tags={}))
+                client.create_run.return_value        = SimpleNamespace(info=SimpleNamespace(run_id='child'))
+                client.download_artifacts.side_effect = lambda parent, name, folder: str(Path(folder) / name)
+                params                                = {'data': {'project_commit_sha': 'a' * 40},
+                          'meta': {'conversion': {}, 'custom_objects_factory': 'custom.py:objects'}}
+                module                                = SimpleNamespace(register_custom_objects=register)
+                with patch.dict(sys.modules, {'wp21_train.training.custom_objects': module}), \
+                     patch('convert.read_params', return_value=params), \
+                     patch('convert.project_commit', return_value=('a' if matching else 'b') * 40), \
+                     patch('convert.adapter', return_value=backend), \
+                     patch('convert.validate_manifest'), patch('convert.publish_params'), \
+                     patch('convert.environment'):
+                    if matching:
+                        convert.execute(client, 'parent', 'hls4ml', Path(tmp) / 'bundle')
+                        self.assertEqual(order, ['register', 'convert'])
+                        self.assertEqual(register.call_args.args[0], 'custom.py:objects')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'project revision'):
+                            convert.execute(client, 'parent', 'hls4ml', Path(tmp) / 'bundle')
+                        self.assertEqual(order, [])
+                        client.set_terminated.assert_called_once_with('child', status='FAILED')

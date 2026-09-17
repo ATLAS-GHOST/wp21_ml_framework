@@ -16,11 +16,12 @@ or objective calculations normally requires changes only in project/.
 | `scripts/convert.py` | Parent MLFLOW_RUN_ID, explicit backend and bundle path | Downloads model/configuration, creates a child run and dispatches conversion. Replaces the chosen local bundle, writes manifest.json/run.env. Does not retrain or synthesize. |
 | `scripts/hardware.py` | Adapter names and bundle manifests | Loads adapters and checks run identity/build-directory boundaries. |
 | `scripts/converters/hls4ml.py` | Selected Keras model and conversion options | Writes a Vitis HLS build project; layers must be supported by installed conversion libraries. |
+| `scripts/converters/da4ml.py` | Saved HGQ2/Keras model, da4ml options | Writes RTL and a Vivado project using da4ml 0.5.2; no fitting or synthesis. |
 | `scripts/converters/alkaid.py` | HGQ2 model and Alkaid options | Produces/selects candidate hardware using surrogate estimates. In-Development. |
-| `scripts/synthesis.py` | Conversion bundle, matching child MLFLOW_RUN_ID and vendor tools | Dispatches synthesis and updates local params.yml. CI uses --defer-publish; completion is recorded for the final publisher. Status/failure logging still needs MLflow. |
+| `scripts/synthesis.py` | Conversion bundle with child ID in manifest.json and vendor tools | Dispatches synthesis and updates local params.yml. CI uses --defer-publish; completion is recorded for the final publisher. Status/failure logging still needs MLflow. |
 | `scripts/synthesis_backends/vitis.py` | Vitis HLS build project | Executes Vitis, reads resource/latency reports and requires generated VHDL. |
-| `scripts/synthesis_backends/vivado.py` | Alkaid-generated Vivado project | Executes implementation and extracts resource/timing results. In-Development integration. |
-| `scripts/mlflow_synthesis_publish.py` | Completed bundle and matching child ID | Uploads hardware files/reports, updated params.yml and numeric metrics; records project SHA as a tag. Can retry publication without rebuilding. |
+| `scripts/synthesis_backends/vivado.py` | da4ml/Alkaid-generated Vivado project | Executes implementation and extracts resource/timing results. In-Development integration. |
+| `scripts/mlflow_synthesis_publish.py` | Completed bundle (child ID from manifest); optional --bundles and --parent-run-id | Uploads hardware files/reports, updated params.yml and numeric metrics; records project SHA as a tag. Can retry publication without rebuilding. Aggregate mode copies separate backend bundles to the parent and records complete/partial status. |
 
 ## Settings versus code changes
 

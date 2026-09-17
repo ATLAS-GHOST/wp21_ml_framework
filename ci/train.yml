@@ -1,28 +1,22 @@
 train-stage:
   stage: train
   timeout: 3h
-  extends: .common-train-v2
+  extends: .common-ml-dev-gpu
+  variables:
+    WP21_ENV: train-env
 
   needs:
     - job: setup-stage
       artifacts: true
 
+    - job: framework-checks
+      artifacts: false
+
   script:
-    - set -euo pipefail
-
-    - MY_ENV=$(awk '$1 == "env_name:" {print $2; exit}' project/params.yml)
-    - test -n "$MY_ENV"
-    - 'echo "Activating environment: $MY_ENV"'
-    # Third-party Conda hooks may read unset variables (e.g. JULIA_DEPOT_PATH).
-    - |
-      set +u
-      source "${CONDA_DIR:-/opt/miniforge3}/etc/profile.d/conda.sh"
-      conda activate "$MY_ENV"
-      set -u
-
     - python scripts/train_v2.py
 
   artifacts:
+    when: always
     paths:
       - out/
     expire_in: 2 days
