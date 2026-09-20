@@ -18,6 +18,7 @@ or objective calculations normally requires changes only in project/.
 | `scripts/converters/hls4ml.py` | Selected Keras model and conversion options | Writes a Vitis HLS build project; layers must be supported by installed conversion libraries. |
 | `scripts/converters/da4ml.py` | Saved HGQ2/Keras model, da4ml options | Writes RTL and a Vivado project using da4ml 0.5.2; no fitting or synthesis. |
 | `scripts/converters/alkaid.py` | HGQ2 model and Alkaid options | Enabled by default; produces/selects candidate hardware using surrogate estimates. In-Development. |
+| `scripts/runtime-libraries.sh` | An active Conda environment | Restores active-environment CUDA paths, preloads its C++ runtime for TensorFlow/SQLite compatibility, and provides reversible enable/disable helpers. CI uses this with the current Harbor image. |
 | `scripts/ci_config.py` | Project params.yml | Exports project-selected environment names for CI. |
 | `scripts/synthesis_tcl.py` | Conversion bundle and vendor tools | Runs Tcl synthesis without MLflow/ML packages; emits JSON metrics for final publication. |
 | `scripts/synthesis.py` | Conversion bundle with child ID in manifest.json and vendor tools | Dispatches synthesis and updates local params.yml. Legacy/local online entry point; status/failure logging needs MLflow. CI uses synthesis_tcl.py instead. |

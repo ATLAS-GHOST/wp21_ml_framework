@@ -22,10 +22,26 @@ set +a
 The examples below use those exported names. For their YAML definition, see
 [runtime configuration](pipeline.md#runtime-configuration).
 
+For an existing image without the new activation hooks, run the following after
+activating a model environment and before launching Python:
+
+```bash
+source scripts/runtime-libraries.sh
+wp21_runtime_enable
+```
+
+Repeat `wp21_runtime_enable` after switching environments; it replaces its previous
+paths rather than accumulating environment libraries. `wp21_runtime_disable`
+restores the original variables. Newly built images apply this automatically for
+built-in environments through Conda activation/deactivation hooks. `enable_gpu`
+is also available after sourcing the helper; it configures libraries, not devices.
+
 ## 1. Train and select the winner
 
 ```bash
 wp21_service activate "$WP21_TRAIN_ENV"
+source scripts/runtime-libraries.sh
+wp21_runtime_enable
 python scripts/train_v2.py
 ```
 

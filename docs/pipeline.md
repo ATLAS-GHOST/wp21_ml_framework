@@ -245,7 +245,17 @@ Setup fetches the project and uses the image's built-in `mlflow-env` only to
 parse this configuration. It exports the selected names through a dotenv
 artifact. Training activates `env_name`; checks/publication activate
 `environments.mlflow`; each converter activates its corresponding environment.
-These commands use `wp21_service activate`. No job installs or requires a
+These commands use `wp21_service activate`. Immediately afterwards, CI sources
+`scripts/runtime-libraries.sh` and calls `wp21_runtime_enable`. It prepends the
+active environment's `lib`, its installed NVIDIA runtime directories and any
+available `/usr/local/cuda` library directories, retaining runner-provided paths.
+It also preloads that environment's `libstdc++.so.6` before Python starts. This
+prevents TensorFlow loading an older system C++ runtime that later breaks
+SQLite/ICU imports in Optuna. This repository-side fix works with the existing
+Harbor image; it does not apply to the separate vendor synthesis image.
+
+These changes do not expose GPU devices: the GPU runner still supplies those.
+Docker uses `--gpus all`, and Apptainer uses `--nv`. No job installs or requires a
 specific version of WP21 Train or ML Utils; it uses the packages in Harbor.
 
 Alkaid runs by default, including when `meta.alkaid.enabled` is omitted.

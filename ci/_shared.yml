@@ -5,6 +5,9 @@
     - source /etc/profile.d/wp21-environments.sh
     - env_key="WP21_${WP21_TASK^^}_ENV"
     - wp21_service activate "${!env_key:?Missing environment from setup-stage}"
+    # Repository-side fix works with the current Harbor image; no rebuild needed.
+    - source scripts/runtime-libraries.sh
+    - wp21_runtime_enable
 
 .common-ml-dev-gpu:
   extends: .common-ml-dev
