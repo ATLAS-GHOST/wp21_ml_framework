@@ -2,7 +2,7 @@ hls4ml-stage:
   stage: conversion
   extends: .common-ml-dev-cpu
   variables:
-    WP21_ENV: hls4ml-env
+    WP21_TASK: hls4ml
   needs:
     - job: setup-stage
       artifacts: true

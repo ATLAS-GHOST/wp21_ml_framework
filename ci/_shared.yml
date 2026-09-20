@@ -3,7 +3,8 @@
   before_script:
     - set -euo pipefail
     - source /etc/profile.d/wp21-environments.sh
-    - wp21_service activate "$WP21_ENV"
+    - env_key="WP21_${WP21_TASK^^}_ENV"
+    - wp21_service activate "${!env_key:?Missing environment from setup-stage}"
 
 .common-ml-dev-gpu:
   extends: .common-ml-dev
@@ -14,18 +15,18 @@
   tags: [cern-nextgen-cpu]
 
 .common-synthesis:
-  extends: .common-ml-dev-cpu
+  image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
+  tags: [cern-nextgen-highfrequency-3.8-4c]
   timeout: 3h
-  variables:
-    WP21_ENV: mlflow-env
-  script:
+  before_script:
+    - set -eo pipefail
+    - set +u
     - |
-      if [[ -n "${SYNTHESIS_SETTINGS:-}" ]]; then
-        set +u
-        source "$SYNTHESIS_SETTINGS"
-        set -u
-      fi
-    - '"$CONDA_PREFIX/bin/python" scripts/synthesis.py --bundle "$SYNTHESIS_BUNDLE" --defer-publish'
+      if [[ -f ~/.bashrc ]]; then source ~/.bashrc; fi
+      if [[ -n "${SYNTHESIS_SETTINGS:-}" ]]; then source "$SYNTHESIS_SETTINGS"; fi
+      set -u
+  script:
+    - python3 scripts/synthesis_tcl.py --bundle "$SYNTHESIS_BUNDLE"
   artifacts:
     when: always
     paths: [conversion/]

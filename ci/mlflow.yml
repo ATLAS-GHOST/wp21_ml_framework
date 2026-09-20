@@ -2,9 +2,11 @@ mlflow-post-stage:
   stage: mlflow-post
   extends: .common-ml-dev-cpu
   variables:
-    WP21_ENV: mlflow-env
+    WP21_TASK: mlflow
 
   needs:
+    - job: setup-stage
+      artifacts: true
     - job: train-stage
       artifacts: true
 

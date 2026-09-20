@@ -5,15 +5,27 @@ and its data accessible. Scripts read that fixed project directory. They do not
 launch containers or activate Conda automatically. In the ml_dev container,
 source `/etc/profile.d/wp21-environments.sh` in noninteractive Bash first.
 
-The image uses the published WP21 Train version, not your local checkout.
-Check the [release limitations](pipeline.md#runtime-configuration) before using
-the development project's latest features. The training script does not require
-MLflow; later steps do.
+The scripts use the WP21 packages already installed in the published image.
+Training and offline Tcl synthesis do not require MLflow; publication and
+conversion do. Start in `ml_dev`, then read the environment choices from your
+project (the initial `mlflow-env` activation only supplies YAML parsing):
+
+```bash
+wp21_service activate mlflow-env
+mkdir -p out
+python scripts/ci_config.py project/params.yml > out/pipeline.env
+set -a
+source out/pipeline.env
+set +a
+```
+
+The examples below use those exported names. For their YAML definition, see
+[runtime configuration](pipeline.md#runtime-configuration).
 
 ## 1. Train and select the winner
 
 ```bash
-wp21_service activate train-env
+wp21_service activate "$WP21_TRAIN_ENV"
 python scripts/train_v2.py
 ```
 
@@ -28,7 +40,7 @@ For a non-CI run set MLFLOW_EXPERIMENT_NAME to your experiment. Supply credentia
 through your shell/secret manager, not source-controlled files.
 
 ```bash
-wp21_service activate mlflow-env
+wp21_service activate "$WP21_MLFLOW_ENV"
 python scripts/ml_flow_publish.py
 set -a
 source mlflow.env
@@ -42,16 +54,16 @@ convert against that same winner.
 ## 3. Convert with the desired backend
 
 ```bash
-wp21_service activate hls4ml-env
+wp21_service activate "$WP21_HLS4ML_ENV"
 export MLFLOW_RUN_ID="$WINNER_RUN_ID"
 python scripts/convert.py --backend hls4ml --bundle conversion/hls4ml
 
-wp21_service activate da4ml-env
+wp21_service activate "$WP21_DA4ML_ENV"
 export MLFLOW_RUN_ID="$WINNER_RUN_ID"
 python scripts/convert.py --backend da4ml --bundle conversion/da4ml
 
 # Alkaid (In-Development): requires a compatible HGQ plugin/package stack.
-wp21_service activate alkaid-env
+wp21_service activate "$WP21_ALKAID_ENV"
 export MLFLOW_RUN_ID="$WINNER_RUN_ID"
 python scripts/convert.py --backend alkaid --bundle conversion/alkaid
 ```
@@ -64,29 +76,38 @@ training/publication, as conversion reads the published params.yml.
 
 ## 4. Synthesize a converted design
 
-Mount/install the matching vendor tools and licences. Source their settings.sh
-if needed. Use the publication environment for the controller; generated designs
-are built by external Vitis/Vivado commands.
+Run this step in the NGT vendor-tools image
+`registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024`, with the same framework
+workspace and `conversion/` bundles available. CI uses the
+`cern-nextgen-highfrequency-3.8-4c` runner for this image. Locally you need the
+corresponding vendor installation/licence access; `ml_dev` does not supply it.
 
 ```bash
-wp21_service activate mlflow-env
-# source /your/vendor/settings64.sh
-python scripts/synthesis.py --bundle conversion/hls4ml --defer-publish
-python scripts/synthesis.py --bundle conversion/da4ml --defer-publish
-python scripts/synthesis.py --bundle conversion/alkaid --defer-publish
+# In the vendor-tools container, from the framework root:
+source ~/.bashrc
+# source /your/vendor/settings64.sh   # if not already initialized by the image
+python3 scripts/synthesis_tcl.py --bundle conversion/hls4ml
+python3 scripts/synthesis_tcl.py --bundle conversion/da4ml
+python3 scripts/synthesis_tcl.py --bundle conversion/alkaid
 ```
 
-Only run commands for completed conversions. The child ID is read from
-manifest.json, so do not source competing child run.env files. Synthesis writes
-updated params.yml, tool reports, RTL and synthesis-complete.json. MLflow access
-is still required for status updates and failure logs.
+This runs the generated Tcl builds without Conda activation or MLflow. It writes
+`synthesis-results.json`, `synthesis-environment.json`, the generated RTL/reports,
+and `synthesis-complete.json`. It does not yet update params.yml. Only completed
+conversions can be synthesized; an explicitly disabled Alkaid bundle is skipped.
+
+The older `scripts/synthesis.py` remains available to existing online callers,
+but the commands above match the current CI separation.
 
 ## 5. Publish final files
 
+Return to the `ml_dev` container with the same bundles. Restore the environment
+names from `out/pipeline.env` and your MLflow authentication if this is a new
+shell. Also restore `WINNER_RUN_ID` from the original `mlflow.env` when aggregating.
 To publish one completed child (without rebuilding):
 
 ```bash
-wp21_service activate mlflow-env
+wp21_service activate "$WP21_MLFLOW_ENV"
 python scripts/mlflow_synthesis_publish.py --bundle conversion/hls4ml
 ```
 
@@ -98,11 +119,13 @@ python scripts/mlflow_synthesis_publish.py \
   --parent-run-id "$WINNER_RUN_ID"
 ```
 
-The child receives synthesis files and its updated params.yml/metrics. The
+The publisher merges JSON synthesis results into each child's params.yml, then
+uploads that file, its numeric metrics and synthesis artifacts. The
 aggregate command also collects each completed bundle at backends/<backend>/
 on the parent, alongside the original winner. It uploads available completed
 backends even if another failed, then reports a partial status and exits nonzero.
-Retry publication after resolving the failed backend; no retraining is needed.
+An explicitly disabled Alkaid backend is recorded as skipped and does not fail
+publication. All enabled backends are required. Retry publication after resolving the failed backend; no retraining is needed.
 
 For reproduction, restore the recorded framework/project commits, image and
 external data. The archive does not contain a project or dataset copy. Models

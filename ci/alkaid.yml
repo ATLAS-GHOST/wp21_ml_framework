@@ -2,7 +2,7 @@ alkaid-stage:
   stage: conversion
   extends: .common-ml-dev-cpu
   variables:
-    WP21_ENV: alkaid-env
+    WP21_TASK: alkaid
   needs:
     - job: setup-stage
       artifacts: true

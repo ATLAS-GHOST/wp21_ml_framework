@@ -84,7 +84,7 @@ proc get_property {args} {return -0.25}
                               ('da4ml-synthesis-stage', 'da4ml')]:
             self.assertEqual([n['job'] for n in jobs[name]['needs']], [backend + '-stage'])
             conversion = yaml.safe_load((root / f'ci/{backend}.yml').read_text())[backend + '-stage']
-            self.assertEqual(conversion['variables']['WP21_ENV'], backend + '-env')
+            self.assertEqual(conversion['variables']['WP21_TASK'], backend)
             self.assertNotIn('pip install', '\n'.join(conversion['script']))
 
 

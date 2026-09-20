@@ -3,8 +3,10 @@ mlflow-final-stage:
   extends: .common-ml-dev-cpu
   when: always
   variables:
-    WP21_ENV: mlflow-env
+    WP21_TASK: mlflow
   needs:
+    - job: setup-stage
+      artifacts: true
     - job: mlflow-post-stage
       artifacts: true
     - job: synthesis-stage

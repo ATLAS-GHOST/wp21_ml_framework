@@ -89,14 +89,14 @@ class ThreeBackendTests(unittest.TestCase):
         self.assertEqual(jobs['.common-ml-dev']['image'], 'registry.cern.ch/atlas-ngt-wp21/ml_dev:latest')
         for name, environment in [('train-stage', 'train-env'), ('mlflow-post-stage', 'mlflow-env'),
                                   ('mlflow-final-stage', 'mlflow-env')]:
-            self.assertEqual(jobs[name]['variables']['WP21_ENV'], environment)
+            self.assertEqual(jobs[name]['variables']['WP21_TASK'], environment.removesuffix('-env'))
         for backend in ('hls4ml', 'alkaid', 'da4ml'):
             job = jobs[backend + '-stage']
-            self.assertEqual(job['variables']['WP21_ENV'], backend + '-env')
+            self.assertEqual(job['variables']['WP21_TASK'], backend)
             self.assertNotIn('reports', job['artifacts'])
         final = jobs['mlflow-final-stage']
         self.assertEqual(final['when'], 'always')
-        self.assertEqual(len(final['needs']), 4)
+        self.assertEqual(len(final['needs']), 5)
         for job in jobs.values():
             for field in ('script', 'before_script'):
                 if field in job:

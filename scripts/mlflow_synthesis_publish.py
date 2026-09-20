@@ -1,10 +1,11 @@
 """Publish a completed synthesis bundle to its existing MLflow child run."""
 import argparse
 import json
+import os
 from pathlib import Path
 
 from hardware import validate_manifest
-from run_records import publish_params, read_params
+from run_records import publish_params, read_params, write_params
 
 
 def publish(bundle, run_id, client):
@@ -16,6 +17,11 @@ def publish(bundle, run_id, client):
     if receipt != {'run_id': run_id, 'schema_version': 1}:
         raise ValueError('Synthesis completion record does not match this run')
     params_path = bundle / 'params.yml'
+    results_path = bundle / 'synthesis-results.json'
+    if results_path.is_file():
+        params = read_params(params_path)
+        params['data']['synthesis'] = json.loads(results_path.read_text())
+        write_params(params_path, params)
     if 'synthesis' not in read_params(params_path)['data']:
         raise ValueError('Completed bundle requires synthesis metrics')
     client.set_tag(run_id, 'pipeline.status', 'publishing_synthesis')
@@ -64,6 +70,14 @@ def publish_all(bundles, parent_id, client):
         try:
             if name not in ('hls4ml', 'alkaid', 'da4ml') or name in results:
                 raise ValueError('Expected a unique bundle for each known backend')
+            skipped = bundle / 'skipped.json'
+            if skipped.is_file():
+                record = json.loads(skipped.read_text())
+                if name != 'alkaid' or record.get('source_run_id') != parent_id or record.get('converter') != name:
+                    raise ValueError('Skipped bundle belongs to another winner/backend')
+                results[name] = {'status': 'skipped', 'reason': record['reason']}
+                client.set_tag(parent_id, f'pipeline.{name}.status', 'skipped')
+                continue
             manifest = json.loads((bundle / 'manifest.json').read_text())
             if manifest.get('source_run_id') != parent_id or manifest.get('converter') != name:
                 raise ValueError('Bundle does not belong to this winner/backend')
@@ -76,7 +90,7 @@ def publish_all(bundles, parent_id, client):
         except Exception as error:
             results[name] = {'status': 'failed', 'error': str(error)}
     complete = set(results) == {'hls4ml', 'alkaid', 'da4ml'} and all(
-        value['status'] == 'published' for value in results.values())
+        value['status'] in ('published', 'skipped') for value in results.values())
     client.log_dict(parent_id, results, 'backend-publication.json')
     client.set_tag(parent_id, 'pipeline.hardware_status', 'complete' if complete else 'partial')
     if not complete:

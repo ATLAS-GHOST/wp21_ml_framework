@@ -2,7 +2,7 @@ framework-checks:
   stage: checks
   extends: .common-ml-dev-cpu
   variables:
-    WP21_ENV: mlflow-env
+    WP21_TASK: mlflow
   needs:
     - job: setup-stage
       artifacts: true

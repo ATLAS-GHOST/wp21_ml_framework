@@ -27,10 +27,11 @@ setup → helper checks → train → mlflow-post
 - **da4ml** creates an independent child and writes an RTL/Vivado project from
   the saved winner using da4ml 0.5.2. It does not fit or synthesize the model.
 - **synthesis** selects the manifest's adapter, builds the generated project and
-  adds resources to the bundle's `params.yml.data.synthesis`. It saves the build
-  outputs and completion record as GitLab artifacts.
+  writes `synthesis-results.json`. It saves generated RTL, reports and a
+  completion record as GitLab artifacts, without contacting MLflow.
 - **mlflow-final** uploads completed build outputs (reports, logs, VHDL and Verilog
-  when generated), replaces the matching child run's `params.yml`, logs its
+  when generated), merges synthesis metrics into `params.yml.data.synthesis`,
+  replaces the matching child run's `params.yml`, logs its
   updated metrics and marks the child finished. It also uploads each completed
   bundle under the parent winner run at `backends/hls4ml/`, `backends/da4ml/`
   or `backends/alkaid/`, keeping their params.yml files separate. The parent
@@ -48,9 +49,10 @@ Nested metric keys use `/`, for example `synthesis/LUT` and
 reflect the updated YAML. `data` holds finite numeric metrics plus the reserved `project_commit_sha`
 provenance string, logged as the MLflow tag `project.commit_sha`. Put other
 configuration and textual metadata in `meta`. The project source YAML stays
-unchanged. The `pipeline.status` tag distinguishes conversion/synthesis pending,
-running, success and failure. A failed synthesis retains the uploaded model and
-attempts to upload partial logs; GitLab also retains its build directory.
+unchanged. The `pipeline.status` tag records conversion and publication progress. Offline
+synthesis does not update MLflow tags; use GitLab for live synthesis status.
+A failed synthesis retains the uploaded model and GitLab build artifacts/logs.
+Final publication records the incomplete backend in `backend-publication.json`.
 
 ### Project contract and generic infrastructure
 
@@ -135,7 +137,8 @@ unless overridden:
 ```yaml
 alkaid:
   flavor: vhdl
-  latency_cutoffs: [3, 5, 8]
+  enabled: true             # default; false explicitly skips this backend
+  latency_cutoffs: [3, 5, 8] # ns
   minimize: estimated_latency_ns
   # max_comb_delay_ns: 5  # defaults to clock_period (default 5 ns)
   # max_lut: 20000
@@ -147,7 +150,7 @@ objectives are `estimated_latency_ns`, `estimated_lut` and
 `estimated_register_bits`. No eligible candidate fails the Alkaid path; it does
 not silently relax constraints. The search does not retrain or change model
 weights. `surrogate_search.json` records candidates and selection, and their RTL
-and ALIR remain in `conversion/candidates/`. Selected estimates are written to
+and ALIR remain in `conversion/alkaid/candidates/`. Selected estimates are written to
 `params.yml.data.surrogate` and published with `surrogate/` metric names.
 
 Surrogate values are estimates, not measured synthesis results. Vivado metrics
@@ -223,35 +226,54 @@ and branch gets its own experiment and each execution its own run ID. The
 tracking service must allow artifact replacement for `params.yml`. No endpoint
 or account has been provisioned by this migration.
 
-All jobs use `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`. Environment
-selection is fixed per task in ci/ and no longer reads meta.env_name:
+Training, conversion and publication use `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`.
+The project chooses environments in `params.yml`:
 
-| Task | Environment |
-| --- | --- |
-| Training | train-env |
-| hls4ml conversion | hls4ml-env |
-| da4ml conversion | da4ml-env |
-| Alkaid conversion | alkaid-env |
-| Setup, helper checks, publication, synthesis controller | mlflow-env |
+```yaml
+meta:
+  env_name: train-env
+  environments:
+    mlflow: mlflow-env
+    hls4ml: hls4ml-env
+    da4ml: da4ml-env
+    alkaid: alkaid-env
+  alkaid:
+    enabled: true
+```
 
-No CI job installs Alkaid or builds WP21 Train from source. WP21 Train is the
-image's pinned PyPI 0.9.0 release. The current development project uses features
-not in that release (external HGQ2 YAML, length_range and the new custom-object
-hook). Publish a compatible WP21 Train release and update the image pin before
-using those features unchanged. CI does not silently substitute the checkout.
+Setup fetches the project and uses the image's built-in `mlflow-env` only to
+parse this configuration. It exports the selected names through a dotenv
+artifact. Training activates `env_name`; checks/publication activate
+`environments.mlflow`; each converter activates its corresponding environment.
+These commands use `wp21_service activate`. No job installs or requires a
+specific version of WP21 Train or ML Utils; it uses the packages in Harbor.
 
-Alkaid 0.8.1 expects an HGQ plugin absent from HGQ2 0.1.8, which ML Utils 0.1.0
-pins. Thus this pinned stack cannot yet convert an HGQ winner through Alkaid;
-a coordinated upstream package upgrade is required. Its failure is reported
-while completed hls4ml/da4ml results can still be published.
+Alkaid runs by default, including when `meta.alkaid.enabled` is omitted.
+`alkaid-env` loads the saved HGQ2 `.keras` winner, traces it with Alkaid's Keras
+frontend and HGQ handlers, and generates RTL plus a Vivado Tcl project. The
+separate synthesis job builds that project. No model is retrained.
+See the [upstream HGQ2 example](https://calad0i.github.io/alkaid/getting_started.html#hgq2-keras3-integration)
+and [plugin interface](https://calad0i.github.io/alkaid/plugin.html).
+The environment must contain handlers for the layers used by the model;
+unsupported operations produce a visible conversion error, not a silent skip.
+The framework does not reject package versions or install replacements.
 
-Training retains the cern-nextgen-nvidia runner tag. CPU jobs use
-cern-nextgen-cpu. Synthesis runners must additionally expose working Vitis HLS
-and Vivado installations/licences: they are not included in ml_dev. Set
-SYNTHESIS_SETTINGS to a mounted vendor settings.sh when necessary; otherwise
-the tools must be on PATH or at the supported /opt/Xilinx/2024.1 locations in
-the adapters. Both training and synthesis have three-hour timeouts. Configure
-runner tags/mounts in ci/_shared.yml for your infrastructure.
+If a project deliberately does not want Alkaid, set `meta.alkaid.enabled: false`
+before training/publication. Conversion then emits a skip record, synthesis does
+no work, and final publication reports `skipped` for that backend. The config is
+read from the winner's published params.yml; editing the local project afterwards
+does not change an existing MLflow run. Alkaid remains labelled In-Development
+because the full integration is still being established, not because it is off.
+
+Synthesis uses `registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024` on
+`cern-nextgen-highfrequency-3.8-4c`, restoring the previous vendor image/runner.
+It loads the image's shell initialization and optional `SYNTHESIS_SETTINGS`.
+`scripts/synthesis_tcl.py` runs the generated Vitis/Vivado Tcl builds and writes
+JSON metrics and a completion record. It needs no Conda activation, WP21
+packages, YAML package or MLflow connection. The final job in `mlflow-env`
+merges those metrics into each backend's `params.yml`, then publishes the
+updated configuration and hardware artifacts to MLflow.
+Training and synthesis retain three-hour timeouts.
 
 Push the updated Docker-builder submodule revision before pushing the framework
 gitlink. Setup fetches it for local launcher helper tests; runtime commands come

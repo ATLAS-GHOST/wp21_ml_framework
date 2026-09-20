@@ -9,12 +9,12 @@ CI scripts for publication, conversion and synthesis.
 Start with local development below. Opt into CI when your project is ready;
 using the workspace does not require publishing every experiment to MLflow.
 
-CI uses the `ml_dev` image with a separate environment per task. It installs
-WP21 Train from PyPI (currently pinned to 0.9.0). Project features introduced only
-in the local development checkout—such as external HGQ2 configuration,
-`length_range` and the new custom-object hook—require a published release that
-supports them before those projects can run unchanged. Alkaid's HGQ2 integration
-also remains In-Development; see [runtime limitations](docs/pipeline.md#runtime-configuration).
+CI uses the published `ml_dev` image for training, conversion and MLflow.
+The project selects environments through `meta.env_name` and `meta.environments`
+in `params.yml`. Synthesis uses the NGT hls4ml/Vivado image and runs the generated
+Tcl builds; the final MLflow job uploads their results. No framework job installs
+or pins WP21 Train or ML Utils. All three conversion paths run by default,
+including Alkaid (In-Development); see [runtime configuration](docs/pipeline.md#runtime-configuration).
 
 ## Download the workspace
 

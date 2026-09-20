@@ -3,7 +3,7 @@ train-stage:
   timeout: 3h
   extends: .common-ml-dev-gpu
   variables:
-    WP21_ENV: train-env
+    WP21_TASK: train
 
   needs:
     - job: setup-stage

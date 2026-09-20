@@ -14,6 +14,17 @@ def execute(client, parent_id, name, bundle):
     if bundle.exists():
         shutil.rmtree(bundle)
     bundle.mkdir(parents=True)
+    params_path = client.download_artifacts(parent_id, 'params.yml', str(bundle))
+    params      = read_params(params_path)
+    enabled = params['meta'].get('alkaid', {}).get('enabled', True)
+    if name == 'alkaid' and not isinstance(enabled, bool):
+        raise ValueError('meta.alkaid.enabled must be a YAML boolean')
+    if name == 'alkaid' and not enabled:
+        (bundle / 'skipped.json').write_text(json.dumps({
+            'source_run_id': parent_id, 'converter': name,
+            'reason': 'Alkaid is disabled in meta.alkaid.enabled (In-Development)'}))
+        print('Alkaid disabled by project configuration; conversion skipped.')
+        return None
     parent = client.get_run(parent_id)
     child  = client.create_run(parent.info.experiment_id, tags={
         **{k: v for k, v in parent.data.tags.items() if k.startswith('gitlab.')},
@@ -24,11 +35,9 @@ def execute(client, parent_id, name, bundle):
     client.set_tag(run_id, 'pipeline.status', 'converting')
     try:
         model        = client.download_artifacts(parent_id, 'winner.keras', str(bundle))
-        params_path  = client.download_artifacts(parent_id, 'params.yml', str(bundle))
         winner       = client.download_artifacts(parent_id, 'winner.yml', str(bundle))
         reproduction = [client.download_artifacts(parent_id, name, str(bundle))
                         for name in ['reproduce.tar.gz', 'trials.json']]
-        params       = read_params(params_path)
         reference    = params['meta'].get('custom_objects_factory')
         if reference is not None:
             try:

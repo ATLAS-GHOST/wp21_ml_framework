@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from run_records import metrics
+import math
 
 # The generated script includes out-of-context synthesis, placement and routing.
 REPORT_TCL = '''source build_vivado_prj.tcl
@@ -39,5 +39,6 @@ def synthesize(build_dir, settings):
         subprocess.run([executable, '-mode', 'batch', '-source', 'pipeline_build.tcl'],
                        cwd=build_dir, stdout=stream, stderr=subprocess.STDOUT, check=True)
     result = json.loads((build_dir / 'pipeline_metrics.json').read_text())
-    metrics(result)
+    if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in result.values()):
+        raise ValueError('Synthesis metrics must be finite numbers')
     return result
