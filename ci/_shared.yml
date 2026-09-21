@@ -22,10 +22,16 @@
   tags: [cern-nextgen-highfrequency-3.8-4c]
   timeout: 3h
   before_script:
-    - set -eo pipefail
+    - set -Eeo pipefail
     - set +u
     - |
-      if [[ -f ~/.bashrc ]]; then source ~/.bashrc; fi
+      trap 'status=$?; echo "Synthesis job failed at shell line $LINENO (exit $status)" >&2' ERR
+      # Interactive startup scripts may return 1 from harmless final tests.
+      # Do not let that prevent the vendor build from starting.
+      if [[ -f ~/.bashrc ]]; then
+        source ~/.bashrc || echo "Note: .bashrc returned nonzero; checking vendor tools during synthesis."
+      fi
+      set -Eeo pipefail
       if [[ -n "${SYNTHESIS_SETTINGS:-}" ]]; then source "$SYNTHESIS_SETTINGS"; fi
       set -u
   script:

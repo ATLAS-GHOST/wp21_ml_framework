@@ -23,7 +23,19 @@ def execute(bundle):
     receipt  = bundle / 'synthesis-complete.json'
     receipt.unlink(missing_ok=True)
     backend  = adapter('synthesis_backends', manifest['synthesis_backend'])
-    results  = backend.synthesize(build, manifest.get('settings', {}))
+    print(f'Synthesizing {manifest["synthesis_backend"]}: {build}', flush=True)
+    try:
+        results = backend.synthesize(build, manifest.get('settings', {}))
+    except Exception as error:
+        print(f'Synthesis failed: {error}', flush=True)
+        log_path = build / 'synthesis.log'
+        if log_path.is_file():
+            from collections import deque
+            with log_path.open(errors='replace') as stream:
+                print(''.join(deque(stream, maxlen=100)), flush=True)
+        else:
+            print('No vendor log was produced; check tool discovery and startup settings.', flush=True)
+        raise
     if any(not isinstance(value, (int, float)) or not math.isfinite(value) for value in results.values()):
         raise ValueError('Synthesis metrics must be finite numbers')
     (bundle / 'synthesis-results.json').write_text(json.dumps(results, indent=2))

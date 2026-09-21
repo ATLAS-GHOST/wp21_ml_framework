@@ -9,6 +9,10 @@ alkaid-stage:
     - job: mlflow-post-stage
       artifacts: true
   script:
+    # HGQ2 0.2 supplies the alkaid_keras plugin absent from the image's 0.1.8.
+    # An isolated overlay leaves ML Utils and the training environment untouched.
+    - python -m pip install --no-cache-dir --no-deps --target "$CI_PROJECT_DIR/.alkaid-runtime" 'HGQ2==0.2.0'
+    - export PYTHONPATH="$CI_PROJECT_DIR/.alkaid-runtime${PYTHONPATH:+:$PYTHONPATH}"
     - python scripts/convert.py --backend alkaid --bundle conversion/alkaid
   artifacts:
     when: always

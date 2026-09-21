@@ -67,12 +67,53 @@ class ThreeBackendTests(unittest.TestCase):
             bundles = [self.bundle(Path(folder), name, complete=name != 'alkaid')
                        for name in ('hls4ml', 'alkaid', 'da4ml')]
             client = Mock()
-            with self.assertRaisesRegex(RuntimeError, 'Not all'):
-                publish_all(bundles, 'winner', client)
+            publish_all(bundles, 'winner', client)
             client.log_artifacts.assert_any_call('winner', str(bundles[2]), artifact_path='backends/da4ml')
             client.set_tag.assert_any_call('winner', 'pipeline.hardware_status', 'partial')
             self.assertFalse(any(call.kwargs.get('artifact_path') == 'backends/alkaid'
                                  for call in client.log_artifacts.call_args_list))
+
+    def test_any_subset_of_completed_backends_can_be_published(self):
+        from itertools import combinations
+        names = ('hls4ml', 'alkaid', 'da4ml')
+        for count in range(4):
+            for available in combinations(names, count):
+                with self.subTest(available=available), tempfile.TemporaryDirectory() as folder:
+                    root    = Path(folder)
+                    bundles = [self.bundle(root, name) if name in available else root / name for name in names]
+                    client  = Mock()
+                    publish_all(bundles, 'winner', client)
+                    published = client.log_dict.call_args.args[1]
+                    self.assertEqual({name for name, value in published.items()
+                                      if value['status'] == 'published'}, set(available))
+
+    def test_upload_error_fails_publication_but_other_backends_are_attempted(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bundles = [self.bundle(Path(folder), name) for name in ('hls4ml', 'alkaid', 'da4ml')]
+            client  = Mock()
+            def upload(run_id, *args, **kwargs):
+                if run_id == 'hls4ml-child':
+                    raise RuntimeError('Upload failed')
+            client.log_artifacts.side_effect = upload
+            with self.assertRaisesRegex(RuntimeError, 'publication errors'):
+                publish_all(bundles, 'winner', client)
+            client.log_artifacts.assert_any_call('winner', str(bundles[2]), artifact_path='backends/da4ml')
+
+    def test_failed_synthesis_prints_vendor_log_and_removes_completion(self):
+        import io
+        from contextlib import redirect_stdout
+        from synthesis_tcl import execute
+        with tempfile.TemporaryDirectory() as folder:
+            bundle  = self.bundle(Path(folder), 'hls4ml')
+            backend = Mock()
+            backend.synthesize.side_effect = RuntimeError('Vendor command failed')
+            (bundle / 'design/synthesis.log').write_text('ERROR: license unavailable\n')
+            output = io.StringIO()
+            with patch('synthesis_tcl.adapter', return_value=backend), redirect_stdout(output):
+                with self.assertRaisesRegex(RuntimeError, 'Vendor command failed'):
+                    execute(bundle)
+            self.assertIn('ERROR: license unavailable', output.getvalue())
+            self.assertFalse((bundle / 'synthesis-complete.json').exists())
 
     def test_foreign_winner_bundle_is_rejected_before_publication(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -96,7 +137,8 @@ class ThreeBackendTests(unittest.TestCase):
             self.assertNotIn('reports', job['artifacts'])
         final = jobs['mlflow-final-stage']
         self.assertEqual(final['when'], 'always')
-        self.assertEqual(len(final['needs']), 5)
+        self.assertNotIn('needs', final)
+        self.assertEqual(len(final['dependencies']), 5)
         for job in jobs.values():
             for field in ('script', 'before_script'):
                 if field in job:

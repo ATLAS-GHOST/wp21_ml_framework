@@ -139,7 +139,8 @@ setup → helper checks → train → MLflow winner
 The three paths are independent. Final publication collects completed designs
 and each backend's params.yml under the winner run's `backends/<name>/` and
 updates their linked child runs. A failed backend produces a partial status and
-a failed job while the other completed backends can still be published.
+the final job uploads whichever backends completed. Failed conversion/synthesis
+jobs remain failed; missing results alone do not fail publication.
 Successful model training does not guarantee that
 its layers are supported by a hardware converter. The
 [pipeline reference](docs/pipeline.md) describes images, conversion options,

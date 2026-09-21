@@ -61,7 +61,8 @@ def publish_all(bundles, parent_id, client):
 
     Child identities come from manifests, not competing dotenv variables. A
     failed/missing backend does not prevent publishing the others, but produces
-    a partial status and a nonzero job result. The winner stays on the parent.
+    a partial status. Only invalid bundles or publication errors fail this job.
+    The winner stays on the parent.
     """
     results = {}
     for folder in bundles:
@@ -78,9 +79,17 @@ def publish_all(bundles, parent_id, client):
                 results[name] = {'status': 'skipped', 'reason': record['reason']}
                 client.set_tag(parent_id, f'pipeline.{name}.status', 'skipped')
                 continue
+            if not (bundle / 'manifest.json').is_file():
+                results[name] = {'status': 'unavailable', 'reason': 'Conversion did not produce a manifest'}
+                client.set_tag(parent_id, f'pipeline.{name}.status', 'unavailable')
+                continue
             manifest = json.loads((bundle / 'manifest.json').read_text())
             if manifest.get('source_run_id') != parent_id or manifest.get('converter') != name:
                 raise ValueError('Bundle does not belong to this winner/backend')
+            if not (bundle / 'synthesis-complete.json').is_file():
+                results[name] = {'status': 'incomplete', 'reason': 'Synthesis did not complete'}
+                client.set_tag(parent_id, f'pipeline.{name}.status', 'incomplete')
+                continue
             run_id = manifest['run_id']
             publish(bundle, run_id, client)
             # Each backend keeps its own params.yml, winner and generated RTL.
@@ -93,8 +102,8 @@ def publish_all(bundles, parent_id, client):
         value['status'] in ('published', 'skipped') for value in results.values())
     client.log_dict(parent_id, results, 'backend-publication.json')
     client.set_tag(parent_id, 'pipeline.hardware_status', 'complete' if complete else 'partial')
-    if not complete:
-        raise RuntimeError(f'Not all hardware backends were published: {results}')
+    if any(value['status'] == 'failed' for value in results.values()):
+        raise RuntimeError(f'Hardware publication errors: {results}')
 
 
 if __name__ == '__main__':

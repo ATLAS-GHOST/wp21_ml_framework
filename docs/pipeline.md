@@ -36,8 +36,11 @@ setup → helper checks → train → mlflow-post
   bundle under the parent winner run at `backends/hls4ml/`, `backends/da4ml/`
   or `backends/alkaid/`, keeping their params.yml files separate. The parent
   winner artifacts stay at the root. `backend-publication.json` records results.
-  Missing/failed backends leave `pipeline.hardware_status=partial` and a failed
-  final job; completed backends are still uploaded.
+  Missing/failed backends leave `pipeline.hardware_status=partial`; the final
+  job succeeds after uploading the completed backends. Invalid bundle identities
+  and actual MLflow upload errors still fail publication. The final job uses
+  stage ordering with `when: always`; its `dependencies` list selects artifact
+  downloads, not required successful backends.
 - **alkaid (In-Development)** runs alongside hls4ml. It creates its own child run, traces the same
   HGQ2 winner, generates pipelined RTL candidates, selects one using surrogate
   constraints and passes its build directory to the independent Vivado job.
@@ -266,7 +269,13 @@ See the [upstream HGQ2 example](https://calad0i.github.io/alkaid/getting_started
 and [plugin interface](https://calad0i.github.io/alkaid/plugin.html).
 The environment must contain handlers for the layers used by the model;
 unsupported operations produce a visible conversion error, not a silent skip.
-The framework does not reject package versions or install replacements.
+The Alkaid CI job installs HGQ2 0.2.0 into a job-local `.alkaid-runtime`
+directory and prepends it to `PYTHONPATH`. This supplies the `alkaid_keras`
+plugin missing from HGQ2 0.1.8 in the current image. Installation uses
+`--no-deps`: the current alkaid-env already contains Keras 3.15.1 and
+quantizers 1.2.2. Training, ML Utils and the other conversion environments
+keep their image-provided packages. A future image must preserve compatible
+Alkaid runtime dependencies; this overlay is a temporary conversion-only fix.
 
 If a project deliberately does not want Alkaid, set `meta.alkaid.enabled: false`
 before training/publication. Conversion then emits a skip record, synthesis does
@@ -291,3 +300,15 @@ from the published image. The setup job uses CI_JOB_TOKEN, so private project
 and Docker-builder repositories must allow the framework's job token.
 
 [Back to the framework guide](../README.md)
+
+### Diagnosing synthesis failures
+
+Each synthesis job runs `scripts/synthesis_tcl.py` in the vendor image. A harmless
+nonzero return from interactive `.bashrc` initialization no longer prevents it
+from starting. Explicit `SYNTHESIS_SETTINGS` failures still stop the job. Tool
+failures print the last 100 lines of `design/synthesis.log` in the CI log; the
+full log remains in the job's `conversion/<backend>/` artifacts. Shell errors
+also report their line number. `201 Created` during artifact upload means the
+upload succeeded; inspect the preceding script output for the build failure.
+The final publisher only treats a bundle as completed when its synthesis
+completion record exists and matches the child run.

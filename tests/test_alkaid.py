@@ -85,7 +85,10 @@ proc get_property {args} {return -0.25}
             self.assertEqual([n['job'] for n in jobs[name]['needs']], [backend + '-stage'])
             conversion = yaml.safe_load((root / f'ci/{backend}.yml').read_text())[backend + '-stage']
             self.assertEqual(conversion['variables']['WP21_TASK'], backend)
-            self.assertNotIn('pip install', '\n'.join(conversion['script']))
+            if backend == 'alkaid':
+                self.assertIn('HGQ2==0.2.0', '\n'.join(conversion['script']))
+            else:
+                self.assertNotIn('pip install', '\n'.join(conversion['script']))
 
 
 
