@@ -190,3 +190,19 @@ and ownership, and [local execution guide](docs/local-execution.md) for commands
 Maintained by the ATLAS NextGen WP2.1 team. Contact the team by
 [email](mailto:altas-ngt-wp21@cern.ch). Component repositories list their own
 maintainers and usage instructions.
+
+### Update the active launcher configuration
+
+After sourcing `setup.sh`, run:
+
+```bash
+wp21 update config
+```
+
+The editor loads the original configuration file and displays its existing
+values. Press Enter to retain a value or type `!clear` to empty an optional
+field. It validates the edited configuration before overwriting that same file,
+preserves metadata and refreshes the active session and generated Kubeflow
+manifest. YAML formatting/comments are rewritten. EOF or Ctrl-C cancels before
+saving. This does not restart or modify an already running container or Pod;
+new settings apply to subsequent launch commands.

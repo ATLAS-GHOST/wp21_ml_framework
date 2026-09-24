@@ -89,3 +89,46 @@ class SetupPromptTests(unittest.TestCase):
                 self.assertEqual(filename.read_text(), before)
             finally:
                 os.chdir(previous)
+
+
+class UpdateConfigTests(unittest.TestCase):
+    def test_update_retains_paths_metadata_and_unprompted_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.yml'
+            document = {'exports': {'ENV_NAME': 'existing', 'PROJECT_FOLDER': './models',
+                                    'JUPYTER_PORT': 8899, 'WP21_GPU': 'no',
+                                    'SAMPLE_NAME': 'old', 'EOS_MGM_URL': 'root://custom'},
+                        'metadata': {'owner': 'someone'}, 'notes': 'keep me'}
+            path.write_text(yaml.safe_dump(document))
+            answers = {'JUPYTER_PORT': '9001', 'SAMPLE_NAME': '!clear'}
+            with patch('builtins.input', side_effect=lambda p: answers.get(p.split(' — ')[0], '')):
+                SETUP.update_config(path)
+            saved = yaml.safe_load(path.read_text())
+            self.assertEqual(saved['metadata'], document['metadata'])
+            self.assertEqual(saved['notes'], 'keep me')
+            self.assertEqual(saved['exports']['PROJECT_FOLDER'], './models')
+            self.assertEqual(saved['exports']['JUPYTER_PORT'], '9001')
+            self.assertEqual(saved['exports']['SAMPLE_NAME'], '')
+            self.assertEqual(saved['exports']['EOS_MGM_URL'], 'root://custom')
+            self.assertEqual(saved['exports']['WP21_GPU'], 'no')
+
+    def test_invalid_update_preserves_file_and_cleans_temporary_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.yml'
+            path.write_text('exports: {ENV_NAME: existing}\n')
+            before = path.read_text()
+            with patch.object(SETUP, 'prompt_config', return_value=dict(SETUP.DEFAULTS, CONT_LOC='invalid')):
+                with self.assertRaises(ValueError):
+                    SETUP.update_config(path)
+            self.assertEqual(path.read_text(), before)
+            self.assertEqual(list(Path(folder).iterdir()), [path])
+
+    def test_cancel_preserves_original(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.yml'
+            path.write_text('exports: {ENV_NAME: existing}\n')
+            before = path.read_text()
+            with patch('builtins.input', side_effect=EOFError):
+                with self.assertRaises(EOFError):
+                    SETUP.update_config(path)
+            self.assertEqual(path.read_text(), before)

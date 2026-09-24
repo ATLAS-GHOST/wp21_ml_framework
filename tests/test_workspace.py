@@ -166,3 +166,22 @@ _wp21_container() { printf '%s\n' "$@"; }
 [[ $(wp21 delete docker example.org/ml:old abc123) == $'ddelete\nexample.org/ml:old\nabc123' ]]
 '''
         subprocess.run(['bash', '-c', script, 'bash', str(ROOT)], check=True, capture_output=True, text=True)
+
+
+class UpdateSessionTests(unittest.TestCase):
+    def test_update_refreshes_session_and_clean_restores_original_exports(self):
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'config.yml'
+            config.write_text(yaml.safe_dump({'exports': {'ENV_NAME': 'before', 'PROJECT_FOLDER': folder}}))
+            script = r'''set -eu
+export ENV_NAME=original
+export KUBEFLOW_NAMESPACE=original-ns
+source "$1/setup.sh" "$2" >/dev/null
+wp21 update config < <(printf 'after\n'; for i in {1..60}; do printf '\n'; done)
+[[ $ENV_NAME == after ]]
+[[ $(cat "$WP21_SESSION_DIR/source_config") == "$2" ]]
+wp21 clean
+[[ $ENV_NAME == original && $KUBEFLOW_NAMESPACE == original-ns ]]
+'''
+            subprocess.run(['bash', '-c', script, 'bash', str(ROOT), str(config)],
+                           check=True, capture_output=True, text=True)

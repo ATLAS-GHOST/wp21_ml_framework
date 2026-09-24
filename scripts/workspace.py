@@ -123,10 +123,13 @@ def prepare(filename, state):
     state.mkdir(parents=True, exist_ok=True)
     config = state / 'config.yml'
     config.write_text(yaml.safe_dump({'exports': values}, sort_keys=False))
-    (state / 'keys').write_text('\n'.join(values) + '\n')
+    (state / 'source_config').write_text(str(Path(filename).resolve()) + '\n')
+    (state / 'keys').write_text('\n'.join(sorted(set(DEFAULTS) | OPTIONAL)) + '\n')
     (state / 'exports.sh').write_text(''.join(f'export {key}={shlex.quote(value)}\n' for key, value in values.items()))
     if values['KUBEFLOW_FILE'] == 'yes':
         (state / 'kubeflow.yaml').write_text(yaml.safe_dump(kubeflow_manifest(values), sort_keys=False))
+    else:
+        (state / 'kubeflow.yaml').unlink(missing_ok=True)
     return values
 
 

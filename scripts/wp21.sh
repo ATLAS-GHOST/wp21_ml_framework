@@ -27,6 +27,7 @@ wp21 error kubeflow [options]          Previous container logs (also: errors)
 wp21 logs kubeflow [options]           Current container logs
 wp21 status|shell|connect|forward kubeflow [options]
 Kubeflow shortcuts: kerror = wp21 error kubeflow; kstop = wp21 delete kubeflow
+wp21 update config                    Edit saved configuration and refresh this session
 wp21 check                            Check tools, configured paths, EOS and SIF
 wp21 cache docker|apptainer            Clean runtime caches (separate from session cleanup)
 wp21 clean                            Restore this shell; does not delete data or stop containers
@@ -37,6 +38,11 @@ HELP
         clean)
             [[ $# == 1 ]] || { echo 'Use wp21 clean (or wp21 cache <runtime>).' >&2; return 2; }
             _wp21_clean ;;
+        update)
+            [[ $# == 2 && $runtime == config ]] || { echo 'Use wp21 update config.' >&2; return 2; }
+            python3 "$FRAMEWORK_DIR/setup.py" --update --state-dir "$WP21_SESSION_DIR" || return
+            source "$WP21_SESSION_DIR/exports.sh"
+            ;;
         check)
             python3 "$FRAMEWORK_DIR/scripts/workspace.py" --state "$WP21_SESSION_DIR" check ;;
         build|make|run|shell|connect|delete|status|logs|errors|forward|cache)
