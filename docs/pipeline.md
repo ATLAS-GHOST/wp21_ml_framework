@@ -312,3 +312,54 @@ also report their line number. `201 Created` during artifact upload means the
 upload succeeded; inspect the preceding script output for the build failure.
 The final publisher only treats a bundle as completed when its synthesis
 completion record exists and matches the child run.
+
+## Local conversion and synthesis debugging
+
+The default commands retain MLflow tracking and artifact downloads. Add
+`--debug` to use finalized training outputs on disk without importing or
+contacting MLflow. From the framework root, for example:
+
+```bash
+wp21_service activate alkaid-env
+python scripts/convert.py --backend alkaid --debug
+```
+
+This reads `out/winner.keras` and `out/params.yml`. If present, `winner.yml`,
+`trials.json` and `reproduce.tar.gz` are copied as provenance. A checkpoint-only
+or failed training run without a finalized winner cannot be converted this way.
+The backend settings still come from `params.yml`, including Alkaid's enabled
+flag, target device and search constraints. Custom-object registration retains
+the project-commit check used by the tracked flow.
+
+The result is written to `out/conversion/alkaid/`. Local bundles use a `local-`
+identifier and `mode: debug`; no MLflow run or `run.env` is created. An existing
+bundle is never deleted or overwritten. Choose another output for a repeat:
+
+```bash
+python scripts/convert.py --backend alkaid --debug \
+  --input-dir out --bundle out/conversion/alkaid-run2
+```
+
+Then, in a shell/container with the required vendor tools available:
+
+```bash
+python scripts/synthesis.py --debug --backend alkaid
+# Or use an explicit conversion bundle:
+python scripts/synthesis.py --debug --bundle out/conversion/alkaid-run2
+```
+
+Use `--backend hls4ml` or `--backend da4ml` for the other local bundle defaults,
+and select their conversion environment. `--input-dir` is a conversion option;
+for synthesis of a nondefault location, supply `--bundle`.
+
+Debug synthesis executes the same vendor backend as CI and writes
+`synthesis-results.json`, `synthesis-environment.json` and
+`synthesis-complete.json` in the bundle. Vendor logs remain in its build
+subdirectory. The Vivado backend runs synthesis and implementation; debug mode
+is not a dry run. It does not publish results to MLflow. A debug bundle is
+rejected by the tracked `synthesis.py` mode to avoid accidental publication.
+
+`synthesis_tcl.py --bundle <directory>` also remains available as the existing
+MLflow-free vendor runner used by CI. `--defer-publish` is not applicable to
+`synthesis.py --debug`. Debug mode changes artifact storage/tracking only; it
+does not bypass model validation, conversion constraints or training NaNs.

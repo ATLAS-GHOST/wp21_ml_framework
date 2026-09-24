@@ -11,6 +11,8 @@ from run_records import environment, metrics, read_params, write_params
 def execute(bundle, run_id, client, defer_publish=False):
     bundle    = Path(bundle)
     manifest  = json.loads((bundle / 'manifest.json').read_text())
+    if manifest.get('mode') == 'debug':
+        raise ValueError('Local debug bundles require synthesis --debug; no MLflow publication is allowed')
     build_dir = validate_manifest(bundle, manifest, run_id)
     receipt   = bundle / 'synthesis-complete.json'
     receipt.unlink(missing_ok=True)
@@ -40,14 +42,23 @@ def execute(bundle, run_id, client, defer_publish=False):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--bundle')
+    parser.add_argument('--debug', action='store_true', help='Run vendor tools locally without MLflow')
+    parser.add_argument('--backend', choices=['hls4ml', 'alkaid', 'da4ml'], default='hls4ml',
+                        help='Select default debug bundle out/conversion/<backend>')
+    parser.add_argument('--defer-publish', action='store_true')
+    args = parser.parse_args()
+    bundle = Path(args.bundle or (f'out/conversion/{args.backend}' if args.debug else 'conversion'))
+    if args.debug:
+        if args.defer_publish:
+            parser.error('--defer-publish is not applicable to --debug')
+        from synthesis_tcl import execute as execute_local
+        execute_local(bundle)
+        return
     import mlflow
     from mlflow import MlflowClient
     mlflow.set_tracking_uri(os.environ['MLFLOW_TRACKING_URI'])
-    parser = argparse.ArgumentParser()
-    parser.add_argument('--bundle', default='conversion')
-    parser.add_argument('--defer-publish', action='store_true')
-    args = parser.parse_args()
-    bundle = Path(args.bundle)
     run_id = json.loads((bundle / 'manifest.json').read_text())['run_id']
     execute(bundle, run_id, MlflowClient(), args.defer_publish)
 
