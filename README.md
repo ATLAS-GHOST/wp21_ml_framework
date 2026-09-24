@@ -206,3 +206,41 @@ preserves metadata and refreshes the active session and generated Kubeflow
 manifest. YAML formatting/comments are rewritten. EOF or Ctrl-C cancels before
 saving. This does not restart or modify an already running container or Pod;
 new settings apply to subsequent launch commands.
+
+### Kubeflow hardware selection
+
+Interactive setup and `wp21 update config` offer CPU, NVIDIA or AMD hardware,
+then a model/profile and GPU allocation when relevant. H100 NVL uses `1` for
+94 GB, `0.5` for a 47 GB MIG slice, and `0.25` for a 12 GB MIG slice. These are
+profile shortcuts: `0.25` does not mean a quarter of 94 GB. Other GPU models
+require whole GPU counts. Kubernetes receives an integer device count.
+
+Available NVIDIA models: `h100-nvl`, `h100-sxm`, `l40s`, `rtx6000`.
+AMD models: `mi300x`, `w7900`. CPU profiles: `high-core`, `high-frequency`,
+`high-frequency-small`, `high-memory`, `cpu-intensive`.
+
+The catalog follows the supplied [CERN NGT flavor table](https://ngt.docs.cern.ch/#available-flavors).
+CPU and host memory requests/limits use the table values, scaled for multiple
+whole GPUs. Listed disk capacity is informational; no volume or ephemeral-storage
+reservation is created. Multiple GPUs must be available on the same node.
+
+The node-label **key** was not included in the supplied table. Enter the key
+from your cluster's documented `nodeSelector` (the launcher supplies its value
+from the catalog). It is stored as `KUBEFLOW_SELECTOR_KEY`; do not use a GPU
+resource name such as `nvidia.com/gpu` as a substitute. Check the key again when
+switching vendor or CPU profile if your cluster uses different label keys.
+
+For example, these exports select an H100 NVL 47 GB slice:
+
+```yaml
+KUBEFLOW_DEVICE: nvidia
+KUBEFLOW_MODEL: h100-nvl
+KUBEFLOW_GPU_COUNT: 0.5
+KUBEFLOW_SELECTOR_KEY: REPLACE_WITH_CLUSTER_NODE_LABEL_KEY
+```
+
+This generates `nvidia.com/mig-3g.47gb: 1`, 11 CPU cores and 90 GB host RAM,
+with selector value `NVIDIA-H100-NVL`. Existing configurations without
+`KUBEFLOW_DEVICE` retain their original whole-NVIDIA-GPU behaviour until edited.
+Hardware selection does not change the container image or its installed ML
+backend; selecting AMD does not install a ROCm-enabled runtime.

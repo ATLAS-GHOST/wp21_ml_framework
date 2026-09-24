@@ -16,6 +16,7 @@ import tempfile
 
 import yaml
 
+from scripts.kubeflow_profiles import PROFILE_KEYS, prompt_resources
 from scripts.workspace import DEFAULTS, OPTIONAL, normalize, kubeflow_manifest, prepare
 
 PROMPTS = {
@@ -36,7 +37,6 @@ PROMPTS = {
     'KUBEFLOW_NAMESPACE': '[Optional] Kubeflow namespace; blank uses current context',
     'KUBEFLOW_KRB_SECRET': '[Optional] Kubernetes Secret with password.pass (required if a password file is configured)',
     'KUBEFLOW_IMAGE_PULL_SECRET': '[Optional] Kubernetes image-pull Secret',
-    'KUBEFLOW_GPU_COUNT': '[Optional] Number of GPUs for Kubeflow; blank uses the GPU setting',
 }
 CHOICES = {'CONT_LOC': ('harbor', 'cvmfs', 'custom'), 'SAMPLE_EOS': ('yes', 'no'),
            'KUBEFLOW_FILE': ('yes', 'no'), 'WP21_GPU': ('auto', 'yes', 'no')}
@@ -54,7 +54,7 @@ def prompt_config(initial=None):
               for key, value in values.items()}
     prompts = dict(PROMPTS)
     if initial is not None:
-        prompts.update({key: 'Current launcher setting' for key in sorted(set(DEFAULTS) | OPTIONAL) if key not in prompts})
+        prompts.update({key: 'Current launcher setting' for key in sorted(set(DEFAULTS) | OPTIONAL) if key not in prompts and key not in PROFILE_KEYS | {'KUBEFLOW_GPU_COUNT'}})
         print('Enter keeps the current value; type !clear to empty an optional field.')
     for key, description in prompts.items():
         if key.startswith('KUBEFLOW_') and key != 'KUBEFLOW_FILE' and values['KUBEFLOW_FILE'] != 'yes':
@@ -79,6 +79,8 @@ def prompt_config(initial=None):
                 continue
             values[key] = value
             break
+    if values['KUBEFLOW_FILE'] == 'yes':
+        prompt_resources(values)
     return values
 
 

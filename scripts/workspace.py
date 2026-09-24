@@ -19,13 +19,16 @@ ROOT     = Path(__file__).resolve().parents[1]
 SPEC     = importlib.util.spec_from_file_location('wp21_container_commands', ROOT / 'docker/common/containers.py')
 BUILDER  = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
+PROFILE_SPEC = importlib.util.spec_from_file_location('wp21_profiles', ROOT / 'scripts/kubeflow_profiles.py')
+PROFILES = importlib.util.module_from_spec(PROFILE_SPEC)
+PROFILE_SPEC.loader.exec_module(PROFILES)
 DEFAULTS = dict(ENV_NAME='wp21', CONT_NAME='ml_dev', CONT_LOC='harbor', PROJECT_FOLDER='', PROJECT_NAME='',
                 SAMPLE_PATH='', SAMPLE_NAME='', SAMPLE_EOS='no', TEST_FOLDER='', TEST_PACKAGE='',
                 KRB_ACCOUNT='', KRB_PASSWORD='', KUBEFLOW_FILE='no', JUPYTER_PORT='8888', WP21_GPU='auto',
                 EOS_PATH='/eos/project/a/atlas-ngt-wp21/apptainer_containers',
                 EOS_MGM_URL='root://eosproject.cern.ch')
 OPTIONAL = {'REGISTRY_IMAGE_PATH', 'WP21_SIF_FILE', 'EOS_PATH', 'EOS_MGM_URL', 'KUBEFLOW_NAMESPACE',
-            'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'}
+            'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'} | PROFILES.PROFILE_KEYS
 PATHS    = {'PROJECT_FOLDER', 'SAMPLE_PATH', 'TEST_FOLDER', 'KRB_PASSWORD', 'WP21_SIF_FILE'}
 
 
@@ -45,7 +48,7 @@ def normalize(filename):
         raise ValueError(f'Unknown launcher settings: {sorted(unknown)}')
     values = dict(DEFAULTS)
     for key, value in exports.items():
-        if not isinstance(value, (str, int, bool, type(None))):
+        if not isinstance(value, (str, int, bool, type(None))) and not (key == 'KUBEFLOW_GPU_COUNT' and isinstance(value, float)):
             raise ValueError(f'{key} must be a scalar value')
         values[key] = '' if value is None else ('yes' if value is True else 'no' if value is False else str(value).strip())
     values['PROJECT_FOLDER'] = values['PROJECT_FOLDER'] or str(filename.parent)
@@ -68,6 +71,8 @@ def normalize(filename):
     if values['CONT_LOC'] not in ('harbor', 'custom', 'cvmfs'):
         raise ValueError('CONT_LOC must be harbor, custom or cvmfs')
     BUILDER.launch_settings(values, check_paths=False)
+    if values['KUBEFLOW_FILE'] == 'yes' and values.get('KUBEFLOW_DEVICE'):
+        PROFILES.resources(values)
     return values
 
 
@@ -98,12 +103,18 @@ def kubeflow_manifest(values, arguments=None):
                      command=['bash', '-c'], args=['\n'.join(links), 'wp21-start', *(arguments or ['sleep', 'infinity'])],
                      env=[dict(name=key, value=value) for key, value in env.items()],
                      ports=[dict(containerPort=int(port))], securityContext={'runAsUser': 0})
-    gpu_count = int(values.get('KUBEFLOW_GPU_COUNT') or ('0' if values['WP21_GPU'] == 'no' else '1'))
-    if gpu_count < 0:
-        raise ValueError('KUBEFLOW_GPU_COUNT must be nonnegative')
-    if gpu_count:
-        container['resources'] = {'limits': {'nvidia.com/gpu': gpu_count}}
     spec = dict(containers=[container], restartPolicy='Never')
+    if values.get('KUBEFLOW_DEVICE'):
+        placement, requested = PROFILES.resources(values)
+        spec.update(placement)
+        container['resources'] = requested
+    else:
+        # Preserve existing whole-GPU configs until explicitly updated.
+        gpu_count = int(values.get('KUBEFLOW_GPU_COUNT') or ('0' if values['WP21_GPU'] == 'no' else '1'))
+        if gpu_count < 0:
+            raise ValueError('KUBEFLOW_GPU_COUNT must be nonnegative')
+        if gpu_count:
+            container['resources'] = {'limits': {'nvidia.com/gpu': gpu_count}}
     if values.get('KUBEFLOW_KRB_SECRET'):
         spec['volumes'] = [dict(name='kerberos', secret={'secretName': values['KUBEFLOW_KRB_SECRET'],
                             'items': [{'key': 'password.pass', 'path': 'password.pass'}]})]

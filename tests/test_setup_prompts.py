@@ -56,7 +56,7 @@ class SetupPromptTests(unittest.TestCase):
         def answer(prompt):
             key = prompt.split(' — ', 1)[0]
             asked.append(key)
-            return 'yes' if key == 'KUBEFLOW_FILE' else ''
+            return {'KUBEFLOW_FILE': 'yes', 'KUBEFLOW_SELECTOR_KEY': 'example.org/model'}.get(key, '')
 
         with patch('builtins.input', side_effect=answer):
             SETUP.prompt_config()

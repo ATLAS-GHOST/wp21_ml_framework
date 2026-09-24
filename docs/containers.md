@@ -13,13 +13,14 @@ wp21 shell docker --no-gpu
 The host needs Python 3.9+ and PyYAML (`python3 -m pip install PyYAML`). Without
 a config argument, setup prompts for all original inputs, including the optional
 test directory/package, Kerberos account/password-file path and Jupyter port.
-Kubeflow namespace, secrets and GPU-count prompts appear only after answering
-**yes** to KUBEFLOW_FILE. With **no**, none of those fields are prompted or saved.
-Image/SIF/EOS overrides are advanced YAML settings, not interactive questions.
+Kubeflow namespace, secrets and hardware-selection prompts appear after answering
+**yes** to KUBEFLOW_FILE. Choose CPU, NVIDIA or AMD, then a model/profile and GPU
+allocation where applicable. Image/SIF/EOS overrides can be supplied in YAML;
+`wp21 update config` also offers advanced launcher settings.
 Enter keeps the displayed default or leaves an optional field blank.
 The default saved filename is `<ENV_NAME>_YYYY-MM-DD.yml`, for example
-`jetSeeding_2026-09-17.yml`; you can enter a different filename. Existing files
-are never overwritten. Host/user metadata is saved alongside the exports.
+`jetSeeding_2026-09-17.yml`; you can enter a different filename. Initial setup never overwrites existing files;
+`wp21 update config` explicitly edits the active configuration in place. Host/user metadata is saved alongside the exports.
 Setup prepares commands; it never builds an image, launches a container or
 submits a cluster workload. The image defaults to
 `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`.
@@ -70,7 +71,10 @@ settings are rejected to catch typos. Metadata is informational.
 | `KUBEFLOW_NAMESPACE` | Optional kubectl namespace; otherwise the current context's namespace |
 | `KUBEFLOW_KRB_SECRET` | Existing Kubernetes Secret containing the `password.pass` key; required when a local password file is configured for Kubeflow |
 | `KUBEFLOW_IMAGE_PULL_SECRET` | Optional existing Secret allowing the cluster to pull the Harbor image |
-| `KUBEFLOW_GPU_COUNT` | Requested NVIDIA GPUs; defaults to 1, or 0 with WP21_GPU=no |
+| `KUBEFLOW_DEVICE` | `cpu`, `nvidia` or `amd`; enables the flavor catalog below |
+| `KUBEFLOW_MODEL` | GPU model or CPU profile from the catalog |
+| `KUBEFLOW_GPU_COUNT` | Whole GPU count; H100 NVL also accepts `0.5` or `0.25`; CPU selection sets 0 |
+| `KUBEFLOW_SELECTOR_KEY` | Cluster node-label key; its value is supplied by the selected profile |
 
 The normal setup infers the image from CONT_NAME/CONT_LOC; for ml_dev in Harbor
 it is `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`. EOS_PATH defaults to
@@ -84,7 +88,8 @@ its directory. Local SIF builds still write to the working directory unless
 WP21_SIF_FILE or `--sif-file` requests a different destination.
 
 A session takes a private snapshot of the normalized configuration. Re-source
-setup to apply YAML edits. The snapshot and generated Pod YAML are under
+setup to apply manual YAML edits, or use `wp21 update config` to edit and refresh
+the active session together. The snapshot and generated Pod YAML are under
 `$WP21_SESSION_DIR` and are removed by `wp21 clean`.
 
 ## Commands
@@ -105,6 +110,7 @@ setup to apply YAML edits. The snapshot and generated Pod YAML are under
 | `wp21 error kubeflow [options]` / `wp21 errors kubeflow` / `kerror` | Show previous container logs (`kubectl logs --previous`); use `wp21 logs kubeflow` for current logs |
 | `wp21 shell kubeflow` / `wp21 connect kubeflow` | Connect using kubectl exec; replaces the old cluster-specific SSH shortcut |
 | `wp21 forward kubeflow` | Forward JUPYTER_PORT to the local machine |
+| `wp21 update config` | Edit the original YAML, validate, save and refresh this session |
 | `wp21 check` | Report tools, configured input paths, EOS mount visibility and the selected SIF |
 | `wp21 cache docker|apptainer` | Explicit runtime cache cleanup; Docker may prompt before deleting unused images/volumes |
 | `wp21 clean` | Clear this shell session and restore pre-existing variables/functions/aliases |
@@ -133,6 +139,225 @@ Inside the container, use `wp21_service activate train-env`,
 `wp21_service check`. See the [Docker-builder command reference](../docker/README.md).
 `wp21` is the host workspace interface; `wp21_service` is the image interface.
 
+## Edit an existing configuration
+
+```bash
+source setup.sh /path/to/my-config.yml
+wp21 update config
+```
+
+Current values are displayed as defaults. Enter keeps a value; `!clear` empties
+an optional field. The editor preserves metadata and relative paths, validates
+the result, then replaces the original YAML and refreshes the session. YAML
+comments/formatting are rewritten. Ctrl-C or EOF cancels before saving; invalid
+configuration is not written. This does not restart an existing container/Pod.
+
+## Run locally with Docker or Apptainer
+
+Use local filesystem paths in your configuration. Docker needs access to its
+daemon; Apptainer needs an existing SIF or a prior `wp21 make apptainer` build.
+
+```bash
+source setup.sh /path/to/local-config.yml
+wp21 run docker
+# Alternatively:
+wp21 run apptainer
+```
+
+Inside either container:
+
+```bash
+wp21_service list envs
+wp21_service activate train-env
+cd /workspace/workDir
+python your_training_script.py
+```
+
+For a single command with explicit environment activation:
+
+```bash
+wp21 run docker -- bash -lc 'source /etc/profile.d/wp21-environments.sh; wp21_service activate train-env && python /workspace/workDir/your_training_script.py'
+```
+
+Replace `docker` with `apptainer` for the equivalent SIF run. Use `--no-gpu`
+before `--` for CPU-only local execution. Local GPU launch flags currently
+configure NVIDIA (`--gpus all` / `--nv`); the AMD selection described below is
+for cluster scheduling, not local ROCm device passthrough.
+
+## CERN NGT hardware profiles
+
+The following values reproduce the supplied [available-flavors table](https://ngt.docs.cern.ch/#available-flavors).
+The documentation requires CERN login. They describe configured flavors, not
+current free capacity or namespace quota. RAM and disk are host resources;
+GPU memory is shown in the model name.
+
+| Device | Model setting | Allocation | GPU memory | CPU cores | Host RAM | Listed disk | GPU resource request |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| NVIDIA | `h100-nvl` | `1` | 94 GB | 23 | 180 GB | 450 GB | `nvidia.com/gpu: 1` |
+| NVIDIA | `h100-nvl` | `0.5` | 47 GB | 11 | 90 GB | 225 GB | `nvidia.com/mig-3g.47gb: 1` |
+| NVIDIA | `h100-nvl` | `0.25` | 12 GB | 3 | 25 GB | 60 GB | `nvidia.com/mig-1g.12gb: 1` |
+| NVIDIA | `h100-sxm` | `1` | 80 GB | 15 | 240 GB | 450 GB | `nvidia.com/gpu: 1` |
+| NVIDIA | `l40s` | `1` | 48 GB | 31 | 360 GB | 380 GB | `nvidia.com/gpu: 1` |
+| NVIDIA | `rtx6000` | `1` | 96 GB | 22 | 150 GB | 250 GB | `nvidia.com/gpu: 1` |
+| AMD | `mi300x` | `1` | 192 GB | 15 | 180 GB | 170 GB | `amd.com/gpu: 1` |
+| AMD | `w7900` | `1` | 48 GB | 31 | 180 GB | 380 GB | `amd.com/gpu: 1` |
+
+GPU fractions are profile aliases, not fractional Kubernetes requests: `0.25`
+selects the 12 GB MIG profile, not one quarter of 94 GB. Other models accept
+positive whole GPU counts. Multiple whole GPUs scale the CPU/RAM request and
+must fit together on one node.
+
+| CPU profile setting | CPU cores | Host RAM | Listed disk | Node-selector value |
+| --- | --- | --- | --- | --- |
+| `high-core` | 382 | 1460 GB | 1000 GB | `HIGHCORE-384` |
+| `high-frequency` | 62 | 750 GB | 1000 GB | `HIGHFREQUENCY-3.8` |
+| `high-frequency-small` | 4 | 48 GB | 64 GB | `HIGHFREQUENCY-3.8-4c` |
+| `high-memory` | 95 | 730 GB | 1500 GB | `MEMORY-INTENSIVE` |
+| `cpu-intensive` | 190 | 1460 GB | 5000 GB | `CPU-INTENSIVE` |
+
+| GPU model setting | Node-selector value |
+| --- | --- |
+| `h100-nvl` (all allocations) | `NVIDIA-H100-NVL` |
+| `h100-sxm` | `NVIDIA-H100-80GB-HBM3` |
+| `l40s` | `NVIDIA-L40S` |
+| `rtx6000` | `NVIDIA-RTX-PRO-6000-Blackwell-Server-Edition` |
+| `mi300x` | `AMD_Instinct_MI300X_OAM` |
+| `w7900` | `AMD_Radeon_PRO_W7900` |
+
+The launcher requests and limits the listed CPU cores and RAM (GB becomes the
+Kubernetes decimal `G` unit). Disk is informational: no volume, PVC or
+`ephemeral-storage` reservation is created. Existing configs without
+`KUBEFLOW_DEVICE` keep their original whole-NVIDIA-GPU behaviour until updated.
+Selecting AMD does not change the image: use an image with a compatible ROCm
+runtime for AMD workloads; the NVIDIA CUDA training image is not automatically
+converted to ROCm.
+
+### Find the node-selector key
+
+The supplied table contains label **values**, not the cluster's label **key**.
+The launcher therefore asks for `KUBEFLOW_SELECTOR_KEY` rather than assuming it.
+Use your CERN Kubernetes context and inspect node labels if permitted:
+
+```bash
+kubectl config current-context
+kubectl get nodes --show-labels
+```
+
+Find a label whose value matches the required profile. In `some.key=HIGHCORE-384`,
+`some.key` is the selector key. Alternatively, inspect a working Pod using that
+hardware in your namespace:
+
+```bash
+kubectl get pod <existing-pod> -n <namespace> -o jsonpath='{.spec.nodeSelector}{"\n"}'
+```
+
+Use the exact matching key, not a GPU resource name such as `nvidia.com/gpu`.
+Check it when switching vendor or CPU profile; clusters may use different keys.
+If the Pod has no nodeSelector or you cannot list nodes, consult the cluster
+example YAML or administrator. No selector key has been verified in this guide.
+
+### Configure and start a cluster session
+
+Have `kubectl` installed and your CERN-provided kubeconfig/context authenticated.
+The launcher does not provision a cluster, authenticate your Kubernetes account,
+create namespaces or create Secrets. Confirm the context/namespace before use.
+
+Save this example with your actual EOS path, namespace and selector key:
+
+```yaml
+exports:
+  ENV_NAME: cnn-h100
+  CONT_NAME: ml_dev
+  CONT_LOC: harbor
+  PROJECT_FOLDER: /eos/project/YOUR_PROJECT/code
+  PROJECT_NAME: ""
+  SAMPLE_PATH: ""
+  SAMPLE_NAME: ""
+  SAMPLE_EOS: "no"
+  TEST_FOLDER: ""
+  TEST_PACKAGE: ""
+  KRB_ACCOUNT: ""
+  KRB_PASSWORD: ""
+  JUPYTER_PORT: 8888
+  KUBEFLOW_FILE: "yes"
+  KUBEFLOW_NAMESPACE: YOUR_NAMESPACE
+  KUBEFLOW_DEVICE: nvidia
+  KUBEFLOW_MODEL: h100-nvl
+  KUBEFLOW_GPU_COUNT: 0.5
+  KUBEFLOW_SELECTOR_KEY: YOUR_CLUSTER_NODE_LABEL_KEY
+  KUBEFLOW_KRB_SECRET: ""
+  KUBEFLOW_IMAGE_PULL_SECRET: ""
+```
+
+Optional Secret names refer to existing Secrets in the Pod namespace. A
+Kerberos Secret contains the key `password.pass`; never put the password in YAML.
+For CPU use `KUBEFLOW_DEVICE: cpu`, a CPU profile name and GPU count `0`.
+For AMD select `amd`, its model name and a whole GPU count, plus a compatible
+image. `wp21 update config` provides the same choices interactively.
+
+```bash
+source setup.sh /path/to/cluster-config.yml
+cat "$WP21_SESSION_DIR/kubeflow.yaml"
+kubectl apply --dry-run=server -f "$WP21_SESSION_DIR/kubeflow.yaml"
+wp21 run kubeflow
+wp21 status kubeflow
+wp21 logs kubeflow --tail=100
+wp21 shell kubeflow
+```
+
+The sample creates `cnn-h100-pod`. This is a plain Kubernetes Pod, not a
+Kubeflow Pipeline or training operator job. With no command it stays alive for
+interactive work. Inside, activate your environment and run the project as in
+the local example. To run a command instead, submit it when creating the Pod:
+
+```bash
+wp21 run kubeflow bash -lc 'source /etc/profile.d/wp21-environments.sh; wp21_service activate train-env && python /workspace/workDir/your_training_script.py'
+```
+
+The Pod has `restartPolicy: Never`; a completed/failed command does not restart
+automatically. Delete an existing Pod before recreating it with a different
+command or hardware profile. If changing ENV_NAME or namespace, delete the old
+Pod before editing so the launcher still addresses it correctly.
+
+### Jupyter, diagnostics and cleanup
+
+In the container shell, activate an environment containing Jupyter and start it:
+
+```bash
+wp21_service activate train-env
+jupyter lab --ip=0.0.0.0 --port="$JPORT" --no-browser --allow-root
+```
+
+In another host terminal, load the same cluster configuration and run:
+
+```bash
+source setup.sh /path/to/cluster-config.yml
+wp21 forward kubeflow
+```
+
+Open `http://localhost:8888` (or your configured port) with the token printed by
+Jupyter. If kubectl runs on a remote login host, also forward that host's port
+with SSH. Port forwarding does not itself start Jupyter.
+
+```bash
+wp21 logs kubeflow --tail=100
+kubectl describe pod cnn-h100-pod -n YOUR_NAMESPACE
+wp21 error kubeflow --tail=100
+```
+
+`describe` shows scheduling, resource/quota, mount and image-pull failures. A
+Pending Pod can mean insufficient capacity or a mismatched selector. Previous
+logs (`wp21 error`) require a previous container instance; with restartPolicy
+Never, use current logs first.
+
+```bash
+wp21 delete kubeflow
+wp21 clean
+```
+
+Delete releases the Pod's allocation. Cleaning only restores your local shell
+and removes session files; it does not stop a remote Pod.
+
 ## Kubeflow parity and CERN mounts
 
 Docker, Apptainer and Kubeflow derive image selection, dataset/project/test
@@ -144,7 +369,8 @@ under `/eos` or `/cvmfs`; a host's `/home/user/...` cannot be reused remotely.
 The Pod links those shared paths to the same `/workspace/...` targets **before**
 executing `/usr/local/bin/entrypoint.sh`. Arguments are passed through to that
 entrypoint, just as Docker passes its command. It does not source entrypoint.sh
-or patch CUDA paths. It has no hardcoded GPU model/node selector. The manifest
+or patch CUDA paths. Profile selection supplies the hardware label value and
+resource requests; the cluster-specific selector key comes from your config. The manifest
 uses the [Kubernetes command/args contract](https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/).
 NGT storage uses its mounted filesystem ACLs; local read-only dataset bind flags
 cannot be reproduced by a symlink. Cluster credentials, admission configuration,
