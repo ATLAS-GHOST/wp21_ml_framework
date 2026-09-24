@@ -74,7 +74,7 @@ settings are rejected to catch typos. Metadata is informational.
 | `KUBEFLOW_DEVICE` | `cpu`, `nvidia` or `amd`; enables the flavor catalog below |
 | `KUBEFLOW_MODEL` | GPU model or CPU profile from the catalog |
 | `KUBEFLOW_GPU_COUNT` | Whole GPU count; H100 NVL also accepts `0.5` or `0.25`; CPU selection sets 0 |
-| `KUBEFLOW_SELECTOR_KEY` | Cluster node-label key; its value is supplied by the selected profile |
+| `KUBEFLOW_SELECTOR_KEY` | Optional override; the CERN key is inferred from CPU/NVIDIA/AMD |
 
 The normal setup infers the image from CONT_NAME/CONT_LOC; for ml_dev in Harbor
 it is `registry.cern.ch/atlas-ngt-wp21/ml_dev:latest`. EOS_PATH defaults to
@@ -232,29 +232,51 @@ Selecting AMD does not change the image: use an image with a compatible ROCm
 runtime for AMD workloads; the NVIDIA CUDA training image is not automatically
 converted to ROCm.
 
-### Find the node-selector key
+### Node selectors and resource placement
 
-The supplied table contains label **values**, not the cluster's label **key**.
-The launcher therefore asks for `KUBEFLOW_SELECTOR_KEY` rather than assuming it.
-Use your CERN Kubernetes context and inspect node labels if permitted:
+The launcher now uses the keys confirmed by the CERN examples automatically:
 
-```bash
-kubectl config current-context
-kubectl get nodes --show-labels
+| Device | Selector key |
+| --- | --- |
+| NVIDIA | `nvidia.com/gpu.product` |
+| AMD | `amd.com/gpu.product-name` |
+| CPU | `node/type` |
+
+`nodeSelector` belongs under Pod `spec`, alongside `containers`. Device resources
+belong inside the selected container. For example, the relevant fields for a
+12 GB H100 NVL allocation are:
+
+```yaml
+spec:
+  nodeSelector:
+    nvidia.com/gpu.product: NVIDIA-H100-NVL
+  containers:
+    - name: container
+      resources:
+        limits:
+          nvidia.com/mig-1g.12gb: 1
 ```
 
-Find a label whose value matches the required profile. In `some.key=HIGHCORE-384`,
-`some.key` is the selector key. Alternatively, inspect a working Pod using that
-hardware in your namespace:
+This is a fragment; the launcher also provides the image, command, CPU/RAM and
+matching resource requests. GPU requests equal to GPU limits are valid, as is
+specifying the GPU only in limits. YAML key order and whether integers are
+quoted do not change the intended mapping. The emitted device counts are integers.
 
-```bash
-kubectl get pod <existing-pod> -n <namespace> -o jsonpath='{.spec.nodeSelector}{"\n"}'
-```
+For W7900 the selector is `amd.com/gpu.product-name: AMD_Radeon_PRO_W7900` and
+the device limit is `amd.com/gpu: 1`. For high-core CPU the selector is
+`node/type: HIGHCORE-384`, with no GPU resource.
 
-Use the exact matching key, not a GPU resource name such as `nvidia.com/gpu`.
-Check it when switching vendor or CPU profile; clusters may use different keys.
-If the Pod has no nodeSelector or you cannot list nodes, consult the cluster
-example YAML or administrator. No selector key has been verified in this guide.
+`KUBEFLOW_SELECTOR_KEY` remains an optional YAML override for other clusters.
+Omit it to use the CERN default. Interactive setup/update writes the CERN key
+for the selected device; it does not retain a previous vendor's key. To migrate
+an old saved placeholder or incorrect key, run `wp21 update config`.
+
+If a Pod remains Pending, inspect `kubectl describe pod <pod> -n <namespace>`.
+A selector mismatch and insufficient CPU/RAM/GPU capacity are separate causes.
+The launcher requests the table's CPU/RAM allocation in addition to the GPU;
+this is more restrictive than a GPU-only example. Validate with a server dry
+run and inspect scheduling events rather than assuming matching GPU fields
+guarantee available capacity.
 
 ### Configure and start a cluster session
 
@@ -262,7 +284,7 @@ Have `kubectl` installed and your CERN-provided kubeconfig/context authenticated
 The launcher does not provision a cluster, authenticate your Kubernetes account,
 create namespaces or create Secrets. Confirm the context/namespace before use.
 
-Save this example with your actual EOS path, namespace and selector key:
+Save this example with your actual EOS path and namespace:
 
 ```yaml
 exports:
@@ -284,7 +306,7 @@ exports:
   KUBEFLOW_DEVICE: nvidia
   KUBEFLOW_MODEL: h100-nvl
   KUBEFLOW_GPU_COUNT: 0.5
-  KUBEFLOW_SELECTOR_KEY: YOUR_CLUSTER_NODE_LABEL_KEY
+  KUBEFLOW_SELECTOR_KEY: nvidia.com/gpu.product # Optional; inferred from device
   KUBEFLOW_KRB_SECRET: ""
   KUBEFLOW_IMAGE_PULL_SECRET: ""
 ```
@@ -370,7 +392,7 @@ The Pod links those shared paths to the same `/workspace/...` targets **before**
 executing `/usr/local/bin/entrypoint.sh`. Arguments are passed through to that
 entrypoint, just as Docker passes its command. It does not source entrypoint.sh
 or patch CUDA paths. Profile selection supplies the hardware label value and
-resource requests; the cluster-specific selector key comes from your config. The manifest
+resource requests; the selector key defaults to the confirmed CERN device key. The manifest
 uses the [Kubernetes command/args contract](https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/).
 NGT storage uses its mounted filesystem ACLs; local read-only dataset bind flags
 cannot be reproduced by a symlink. Cluster credentials, admission configuration,

@@ -224,11 +224,11 @@ CPU and host memory requests/limits use the table values, scaled for multiple
 whole GPUs. Listed disk capacity is informational; no volume or ephemeral-storage
 reservation is created. Multiple GPUs must be available on the same node.
 
-The node-label **key** was not included in the supplied table. Enter the key
-from your cluster's documented `nodeSelector` (the launcher supplies its value
-from the catalog). It is stored as `KUBEFLOW_SELECTOR_KEY`; do not use a GPU
-resource name such as `nvidia.com/gpu` as a substitute. Check the key again when
-switching vendor or CPU profile if your cluster uses different label keys.
+Selector keys are automatic: NVIDIA uses `nvidia.com/gpu.product`, AMD uses
+`amd.com/gpu.product-name`, and CPU uses `node/type`, following the supplied
+CERN examples. `KUBEFLOW_SELECTOR_KEY` is an optional YAML override for other
+clusters. Interactive setup/update replaces it with the correct CERN key for
+the selected device, including when switching vendors.
 
 For example, these exports select an H100 NVL 47 GB slice:
 
@@ -236,7 +236,7 @@ For example, these exports select an H100 NVL 47 GB slice:
 KUBEFLOW_DEVICE: nvidia
 KUBEFLOW_MODEL: h100-nvl
 KUBEFLOW_GPU_COUNT: 0.5
-KUBEFLOW_SELECTOR_KEY: REPLACE_WITH_CLUSTER_NODE_LABEL_KEY
+KUBEFLOW_SELECTOR_KEY: nvidia.com/gpu.product # Optional; inferred from device
 ```
 
 This generates `nvidia.com/mig-3g.47gb: 1`, 11 CPU cores and 90 GB host RAM,

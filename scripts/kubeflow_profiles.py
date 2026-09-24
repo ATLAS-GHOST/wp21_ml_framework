@@ -1,6 +1,6 @@
 """CERN NGT flavor values supplied from the available-flavors table.
 
-Selector keys are cluster-specific and must be supplied explicitly. GPU fractions
+Selector keys follow the supplied CERN cluster examples. GPU fractions
 are user-facing profile aliases, never fractional Kubernetes device requests.
 """
 from decimal import Decimal, InvalidOperation
@@ -25,6 +25,9 @@ MODELS = {
         'cpu-intensive': ('CPU-INTENSIVE', 190, 1460, 5000),
     },
 }
+SELECTOR_KEYS = {'nvidia': 'nvidia.com/gpu.product',
+                 'amd': 'amd.com/gpu.product-name',
+                 'cpu': 'node/type'}
 PROFILE_KEYS = {'KUBEFLOW_DEVICE', 'KUBEFLOW_MODEL', 'KUBEFLOW_SELECTOR_KEY'}
 
 
@@ -60,7 +63,7 @@ def allocation(values):
 
 def resources(values):
     label, cpu, memory, _, resource, count = allocation(values)
-    key = values.get('KUBEFLOW_SELECTOR_KEY', '').strip()
+    key = values.get('KUBEFLOW_SELECTOR_KEY', '').strip() or SELECTOR_KEYS[values['KUBEFLOW_DEVICE']]
     if not key or any(character.isspace() for character in key):
         raise ValueError('Set KUBEFLOW_SELECTOR_KEY to the node-label key documented by your cluster')
     limits = {'cpu': str(cpu), 'memory': f'{memory}G'}
@@ -103,16 +106,8 @@ def prompt_resources(values):
                 continue
             values['KUBEFLOW_GPU_COUNT'] = value
             break
-    key = values.get('KUBEFLOW_SELECTOR_KEY', '')
-    while True:
-        key = input(f'KUBEFLOW_SELECTOR_KEY — Cluster node-label key [{key}]: ').strip() or key
-        values['KUBEFLOW_SELECTOR_KEY'] = key
-        try:
-            resources(values)
-        except ValueError as error:
-            print(error)
-            continue
-        break
+    values['KUBEFLOW_SELECTOR_KEY'] = SELECTOR_KEYS[device]
+    resources(values)
     label, cpu, memory, disk, resource, count = allocation(values)
     print(f'Selected {label}: {cpu} CPU cores, {memory} GB host RAM, {disk} GB listed disk.')
     print(f'Device request: {resource}: {count}' if resource else 'CPU only; no GPU requested.')
