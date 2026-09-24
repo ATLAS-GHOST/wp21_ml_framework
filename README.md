@@ -16,6 +16,18 @@ Tcl builds; the final MLflow job uploads their results. No framework job install
 or pins WP21 Train or ML Utils. All three conversion paths run by default,
 including Alkaid (In-Development); see [runtime configuration](docs/pipeline.md#runtime-configuration).
 
+## Run the pipeline standalone
+
+Follow the [standalone walkthrough](docs/local-execution.md#standalone-workflow-without-mlflow)
+to train, convert with hls4ml/da4ml/Alkaid, and synthesize without GitLab CI or
+MLflow. Conversion and synthesis use `--debug`; pass the same `--bundle` path
+to both commands. Conversion runs in the matching ML environment, while
+synthesis needs vendor tools and licences.
+
+For tracked results, use the [local MLflow workflow](docs/local-execution.md#local-workflow-with-mlflow).
+For Docker, Apptainer or Kubeflow setup, start with the
+[container guide](docs/containers.md).
+
 ## Download the workspace
 
 Clone your framework fork, then initialize its components:
