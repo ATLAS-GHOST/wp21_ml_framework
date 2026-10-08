@@ -12,6 +12,7 @@ from wp21_train.training.trainers.ml_utils_trainer import MLUtilsTrainer
 from wp21_train.training.tuner import ObjectiveTuner
 from wp21_train.selection.selector import Selector
 from wp21_train.selection.finalizer import MLUtilsFinalizer
+from wp21_train.selection.rolling_winner import RollingWinner
 from wp21_train.callbacks.training_callbacks import MLUtilsCallbackFactory
 
 # ---------------------------------------------------------
@@ -57,6 +58,8 @@ dataset = load_dataset(Path(project_dir), meta_cfg, model_cfg)
 callbacks_factory = MLUtilsCallbackFactory(
     objective_factory=make_objective,
     pareto_root=pareto_root,
+    freeze_patience=meta_cfg.get("freeze_patience", 10),
+    freeze_tolerance=meta_cfg.get("freeze_tolerance", 0.0),
 )
 
 # ---------------------------------------------------------
@@ -69,7 +72,23 @@ trainer = MLUtilsTrainer(
     callbacks_factory=callbacks_factory,
 )
 
-tuner = ObjectiveTuner("hat", trainer, pareto_root=pareto_root, cuts=cuts)
+quantized  = callbacks_factory.uses_hgq(trainer.model_config)
+trace_data = dataset.get_train_array() if quantized else None
+
+
+def save_current_winner(directory, selected, trials):
+    MLUtilsFinalizer(trainer, directory, trace_data=trace_data).finalize(
+        selected, trials, save_archive=False)
+    current = read_params(params_file)
+    current['data'] = winner_metrics(selected, trials[selected['trial']], meta_cfg['objective'])
+    current['data']['project_commit_sha'] = project_sha
+    write_params(directory / 'params.yml', current)
+
+
+rolling_winner = RollingWinner(Path(framework_root) / 'out/current_winner',
+                               save_current_winner, quantized=quantized)
+tuner = ObjectiveTuner("hat", trainer, pareto_root=pareto_root, cuts=cuts,
+                       on_trial_end=rolling_winner)
 
 print("\n=== RUN ===")
 tuner.run()
@@ -88,7 +107,7 @@ print(winner)
 finalizer    = MLUtilsFinalizer(
     trainer=trainer,
     output_dir=os.path.join(framework_root, "out"),
-    trace_data=dataset.get_train_array() if quantized else None,
+    trace_data=trace_data,
 )
 final_result = finalizer.finalize(winner=winner, trials=tuner.trials)
 print("\n=== FINAL MODEL ===")

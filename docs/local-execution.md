@@ -56,6 +56,14 @@ to `out/params.yml`. Conversion needs both files. If training fails to select a
 winner, resolve that failure first. Training clears `out/qat_pareto`; preserve
 any previous results you need before retraining.
 
+### Recover after an interrupted scan
+
+With WP21 Train 0.14.0 and the updated training script, `out/current_winner/`
+contains the best completed eligible model and its params. Use that directory
+as `--input-dir` in debug conversion to recover without completing the scan.
+The current trial cannot be resumed from this bundle. On a normal completion,
+continue using the finalized files in `out/` as below.
+
 ### Convert
 
 Choose one or more backends. Each uses the same finalized winner:
