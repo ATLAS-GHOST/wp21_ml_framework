@@ -238,3 +238,31 @@ external data. The archive does not contain a project or dataset copy. Models
 and completed manifests can be reused to resume at the corresponding step.
 
 [Back to the framework guide](../README.md)
+
+## Resume an interrupted training search
+
+In `project/params.yml`, add these fields to your existing `meta` mapping:
+
+```yaml
+meta:
+  state_file: ../out/search_state/state.json
+  seed: 42
+  deterministic: true
+```
+
+Run `python scripts/train_v2.py` in `train-env`. Run the same command after a
+crash: completed trials are restored and an interrupted trial restarts from epoch
+zero with the same configuration. Keep the entire `out/search_state/` folder on
+persistent storage. Omit `state_file` for a fresh search without checkpoints; use
+a different folder for a new checkpointed experiment. `trials` remains the total
+budget across restarts. Use the updated WP21 Train package and framework together.
+
+The train CI job includes `out/` as an artifact even on failure, with two-day
+retention. Download/extract a previous job's artifacts into the framework root
+before restarting. CI Retry does not automatically restore the previous job's
+artifacts, and an abruptly lost runner may not upload them.
+
+The WP21 Train **Winner recovery and stopping** guide in the documentation sidebar
+explains every recovery file, compatibility checks, logging interaction and the
+winner's epoch/seed metadata. Exact trained weights are in `winner.keras`;
+retraining `winner.yml` is a new run, not a guarantee of identical weights.

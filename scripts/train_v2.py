@@ -2,6 +2,7 @@
 import os
 import shutil
 import json
+import hashlib
 from run_records import read_params, write_params, winner_metrics, snapshot, project_commit
 from pathlib import Path
 import yaml
@@ -28,8 +29,6 @@ params_file = os.path.join(project_dir, "params.yml")
 project_sha = project_commit(framework_root)
 
 pareto_root = os.path.join(framework_root, "out", "qat_pareto")
-shutil.rmtree(pareto_root, ignore_errors=True)
-os.makedirs(pareto_root, exist_ok=True)
 
 # ---------------------------------------------------------
 # Read params.yml
@@ -38,12 +37,18 @@ os.makedirs(pareto_root, exist_ok=True)
 params_adapter             = yml_adapter(os.path.splitext(params_file)[0])
 data_section, meta_section = params_adapter.read_data()
 meta_cfg                   = meta_section["meta"]
+# Recovery validates and restores its working Pareto tree under its own lock.
+if meta_cfg.get('state_file') is None:
+    shutil.rmtree(pareto_root, ignore_errors=True)
+os.makedirs(pareto_root, exist_ok=True)
 cuts                       = meta_cfg.get("cuts", {})
 make_objective             = load_objective_factory(project_dir, meta_cfg)
 with open(Path(project_dir) / meta_cfg["model_config"]) as stream:
     model_cfg = yaml.safe_load(stream)
 import tensorflow as tf
 tf.keras.utils.set_random_seed(meta_cfg.get("seed", model_cfg.get("random_state", 42)))
+if meta_cfg.get('deterministic', False):
+    tf.config.experimental.enable_op_determinism()
 
 # ---------------------------------------------------------
 # Dataset
@@ -72,6 +77,14 @@ trainer = MLUtilsTrainer(
     callbacks_factory=callbacks_factory,
 )
 
+# Reject restored experiments whose project code or training entry point changed.
+trainer.meta['recovery_identity'] = {
+    'project_commit': project_sha,
+    'training_script': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    'project_python': {str(path.relative_to(project_dir)): hashlib.sha256(path.read_bytes()).hexdigest()
+                       for path in sorted(Path(project_dir).rglob('*.py'))
+                       if '.git' not in path.parts and '__pycache__' not in path.parts},
+}
 quantized  = callbacks_factory.uses_hgq(trainer.model_config)
 trace_data = dataset.get_train_array() if quantized else None
 
@@ -82,6 +95,9 @@ def save_current_winner(directory, selected, trials):
     current = read_params(params_file)
     current['data'] = winner_metrics(selected, trials[selected['trial']], meta_cfg['objective'])
     current['data']['project_commit_sha'] = project_sha
+    current['meta'].pop('state_file', None)
+    current['meta']['model_config'] = 'winner.yml'
+    current['meta']['trials'] = 1
     write_params(directory / 'params.yml', current)
 
 
@@ -97,7 +113,7 @@ tuner.run()
 # Select + finalize winner
 # ---------------------------------------------------------
 
-quantized = callbacks_factory.uses_hgq(trainer.resolved_config)
+quantized = callbacks_factory.uses_hgq(trainer.model_config)
 winner    = Selector(direction=trainer.direction).select(
     trials=tuner.trials, pareto_root=pareto_root, cuts=cuts, quantized=quantized,
 )
@@ -118,6 +134,9 @@ print("\nTrain script passed.")
 params                               = read_params(params_file)
 params['data']                       = winner_metrics(winner, tuner.trials[winner['trial']], meta_cfg['objective'])
 params['data']['project_commit_sha'] = project_sha
+params['meta'].pop('state_file', None)
+params['meta']['model_config'] = 'winner.yml'
+params['meta']['trials'] = 1
 write_params(Path(framework_root) / 'out/params.yml', params)
 records = [dict(number=i, params=t.params, score=float(t.score.score),
                 best_epoch=t.best_epoch,
