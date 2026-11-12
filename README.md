@@ -1,186 +1,258 @@
-# WP21_ML_framework
+# WP21 ML Framework
 
-The current repository is the main repo for developments within the WP2.1 NGT project. The repository aims to provide a common platform for the different tools that are developed so that users don't have to worry about fetching different repositories to get the pipeline to work. In addition the repository is now including the infrastructure to automatically optimize trigger algorithms provided by the user. An example of how to use this infrastructure is provided in the dev. branch and also outlines below.
+This repository is a **development workspace and automated execution framework**
+for WP21 ML projects. You develop your model in your own Git repository, checked
+out here as the `project/` submodule. WP21 ML Utils constructs the model and
+WP21 Train trains/optimizes it. The framework supplies container launchers and
+CI scripts for publication, conversion and synthesis.
 
-## What is currently provided
+Start with local development below. Opt into CI when your project is ready;
+using the workspace does not require publishing every experiment to MLflow.
 
-```
-.
-├── apptainer
-├── docker
-├── wp21_train
-└── project
+CI uses the published `ml_dev` image for training, conversion and MLflow.
+The project selects environments through `meta.env_name` and `meta.environments`
+in `params.yml`. Synthesis uses the NGT hls4ml/Vivado image and runs the generated
+Tcl builds; the final MLflow job uploads their results. No framework job installs
+or pins WP21 Train or ML Utils. All three conversion paths run by default,
+including Alkaid (In-Development); see [runtime configuration](docs/pipeline.md#runtime-configuration).
 
-```
+## Run the pipeline standalone
 
-1. Docker
+Follow the [standalone walkthrough](docs/local-execution.md#standalone-workflow-without-mlflow)
+to train, convert with hls4ml/da4ml/Alkaid, and synthesize without GitLab CI or
+MLflow. Conversion and synthesis use `--debug`; pass the same `--bundle` path
+to both commands. Conversion runs in the matching ML environment, while
+synthesis needs vendor tools and licences.
 
-This is a reference to the docker-builder container that builds the containers stored in the [registry](https://registry.cern.ch/harbor/projects/3736/repositories). The containers are also distributed via the CVMFS and also support GPU integration into the training process. Please see the relevant README for which containers are supported and how potentially new ones can be generated.
+For tracked results, use the [local MLflow workflow](docs/local-execution.md#local-workflow-with-mlflow).
+For Docker, Apptainer or Kubeflow setup, start with the
+[container guide](docs/containers.md).
 
-2. Apptainer (Current README requires update)
+## Download the workspace
 
-The apptainer-wrapper container provides an interface where users can launch the docker container. The user has two options either to launch the docker container directly or use the apptainer wrapper so that they can mount the development folder and all the tool dependencies (ie. Vitis). For more information please look into the relevant README file.
+Clone your framework fork, then initialize its components:
 
-3. WP21_Train
-
-This is the python package developed by the WP2.1 team to handle meta-data from the model development. The package can be build and installed via pip-install. The tools is provided via the PyPi interace and already added in the environment.yml within the containers. However if a custom version is needed it can be mounted via the TEST_FOLDER within the container.
-
-4. Project
-
-This is a dummy sub-modules provided by the developers of the NGT WP2.1 pipeline. The use can simply include as a sub-modules their own git repository. The only important thing is to ensure that the sub-modules is added under the folder project
-
-## How to use (standalone)
-
-In order to develop within the WP2.1 framework please use the following instructions:
-
-```
-git clone <ml-framework-url>.git
+```bash
+git clone https://gitlab.cern.ch/ixiotidi/wp21_ml_framework.git
+cd wp21_ml_framework
 git submodule update --init --recursive
-source setup.sh <config-file>.yml #Produces all the paths for developments in addition to aliases for executing the containers
-
-#The file config.yml is an example of how this configuration should look like, however if it's the first time just do the following
-source setup.sh
-
-#Executing the container
-arun #Launches the apptainer wrapper (looks for container in eos!, otherwise look below)
-drun #Executes container
-dshell #Launches the container in a dynamic environment (ie. you get a bash terminal)
-
-#Interactive container
-cd /worskpace #Where the code and the sample exists
-env_name #Set's conda environment (base_env, tf_v2, tf_v3, pytorch, xgboost) supported
-jl #In Apptainer you get an alias with the Jupyter Lab running on the defined port
-
-##Optional cleanup
-source setup.sh "" cleanup #Will unset all the environment variables
-
-##Optional forcefully not using the GPU (if available)
-arun --no-gpu
-drun --no-gpu
-
 ```
 
-### Kubeflow support for NGT WP1.1 cluster
+The URL above is this framework fork; replace it with your fork URL when working
+in your own repository. Check out your intended framework branch before
+initializing submodules. Use a branch containing these pipeline scripts.
 
-New support has been added to include kubeflow integration required for the Next-Generation Trigger cluster. The user should be using the same configuration file and only enable the following option
-
-```
-KUBEFLOW_FILE: "yes"
-
-#This can be done automatically during generation
-```
-
-Including the kubeflow file option will generate a dedicated .yaml file with the following naming convention:
-
-```
-<PROJECT_NAME>_kubeflow.yaml
+```text
+wp21_ml_framework/
+├── project/       # Your independent Git repository: model, data and objective
+├── scripts/       # Shared execution scripts
+├── ci/            # GitLab job definitions
+├── docker/        # Container builder and abuild command
+├── wp21_train/    # Optional library checkout for development
+└── out/           # Generated training results
 ```
 
-to utilize this file the following extra aliases will be created within the wp21_ml_framework environment
+For local containers, run `source setup.sh config.yml`, then `wp21 help` and
+`wp21 check`. Use `wp21 shell docker` or `wp21 shell apptainer`; `wp21 clean`
+restores the shell before switching configurations.
+See [container setup and commands](docs/containers.md) for Docker, Apptainer,
+mount paths and Kubeflow. Launcher configuration is separate from project
+params.yml. CI uses packages installed in its images, not automatically the
+wp21_train checkout.
 
-1. `krun`: Launches the kubeflow session in the cluster machine
-2. `kstatus`: Checks the status of the launched container to see if it's running
-3. `kstop`: Kills the launched container 
-4. `kerror`: Checks in case of errors what the issues were
-5. `kconnect`: Direct ssh link into the running container
-6. `kforward`: Forwards the JUPYTER_PORT into your local machine
+## Develop your project in this workspace
 
-***NOTE*** Kubeflow support assumes the following:
+1. **Create your project repository.** Fork the
+   [dummy jet-tagger](https://gitlab.cern.ch/atlas-nextgen-wp21/dummy_ml_prj)
+   or copy its files into a repository you own. Follow the
+   [project step-by-step guide](project/README.md).
+2. **Connect it as project/.** From the framework root, use the commands below
+   to change the submodule URL and check out your published project revision.
+   Start with a clean project working tree; preserve any local work first.
+3. **Edit your model inside project/.** Write model.yml, adapt dataset.py and
+   objective.py, and configure params.yml. These files belong to your project
+   repository, not the framework. Use a fixed model first, then add search or HGQ.
+4. **Run locally.** Activate a compatible training environment and execute
+   `python scripts/train_v2.py` from the framework root. This runs training and
+   selection only. See [local script execution](docs/local-execution.md) for
+   environment setup and the optional publication/conversion steps.
+5. **Publish project changes.** Commit and push from project/, then commit and
+   push the updated project gitlink in the framework branch. CI runs the pinned
+   revision; it does not follow the latest project commit automatically.
 
-1. All the required steps to setup access to the NGT WP1.1 cluster have been taken [instructions](https://ngt.docs.cern.ch/getting-started/)
-2. Source code cannot leave in local machine but rather in eos as this is how it's mounted within WP1.1 resources
-3. **Important** Once inside the conda environment please execute: *enable_gpu* which will allow the code to gain GPU access
+Initial connection, using your own URL and published commit:
 
-## Container Filesystem
-
-```
-/workspace #Main working folder
-/workspace/samples #Folder with the data sample used, either mounted or copied from /eos
-/workspace/workDir #Folder where the ML model files exists and all the development happens
-(Optional) /workspace/testDir #Directory with mounted test tools that can be used by the user
-
-```
-
-### Docker vs Apptainer on EOS paths
-
-When using the docker container if the file is not copied in the container then you cannot mount FUSE based paths. The contianer will through a critical warning to mention that the EOS path cannot be mounted. On the contrary apptainer doesn't have this constraint so please use the apptainer wrapper for that. 
-
-## Container environment
-
-The container creates a fixed environment and detects automatically whether the host machine has an NVIDIA GPU for training purposes. After that sets some of the configuration parameters and alias for execution
-
-1. Exported variables
-
-   a. `ENV_NAME`: A user provided name for the current configuration (ie. You can provide the name of the algorithm you develop)
-   
-   b. `CONT_NAME`: Select one of the containers supported by the WP2.1 developers (harbor, conifer, base)
-   
-   c. `CONT_LOC`: Checks where to fetch the container from. Currently harbor and cvmfs are used but also you can use local images (use custom if custom image is going to be used)
-   
-   d. `SAMPLE_PATH`: Define the path where the sample leaves (if the sample exists in the WP2.1 eos path don't write the first /)
-   
-   e. `SAMPLE_NAME`: Name the sample which needs to be copied or mounted (if empty the whole directory will be taken)
-   
-   f. `SAMPLE_EOS`: If [yes] selected then the /eos path for the WP2.1 project will be added automatically and the sample will be copied within the container (**CAUTION**: That can explode the container size when running)
-   
-   g. `PROJECT_FOLDER`: Define the path towards the folder where your project exists (local path) (This folder is mounted into the container)
-   
-   h. `PROJECT_NAME`: Folder name where your ML code exists (basically `$PROJECT_FOLDER/$PROJECT_NAME` is the mounted folder)
-   
-   i. `TEST_FOLDER`: Extra space for testing tools or Vivado (optional)
-   
-   j. `TEST_NAME`: Test folder name (`$TEST_FOLDER/$TEST_NAME` mounted if provided
-   
-   k. `KRB_ACCOUNT`: Kerberos for authentication if the sample has to be copied from /eos (when sample not available to be mounted)
-   
-   l. `KRB_PASSWORD`: File that contains the password for the automatic /eos authentication (if not provided the kinit will fail and then the user has to copy the file from /eos manually after launching the container)
-   
-   m. `KUBEFLOW_FILE`: Generates dedicated KUBEFLOW FILE for the NextGen WP1.1 cluster.
-   
-   n. `JUPYTER_PORT`: Port in which the Jupyter Notebook within the container will execute.
-   
-2. Alias
-
-   a. `drun`: Executes the docker container (if the user has access to launch docker containers)
-   
-   b. `dshell`: Executes the docker container in interactive mode
-   
-   c. `arun`: Launches the Apptainer-Wrapper (if /eos available it looks in the /eos/project/a/atlas-ngt-wp21/apptainer_containers path)
-   
-   d. `(Developers) abuild`: Uses the .def file from the apptainer submodules and builds the apptainer image locally in the current folder (assumes that the user has cloned the submodules as well)
-
-### Building Apptainers (Developers only!)
-
-In order to build the propoer apptainer wrapper for the different docker containers maintained by WP2.1 please follow the commands below.
-
-```
-source setup.sh <config>.yml #Container will be pulled based on mention in the configuration
-abuild --tmp-dir <path-to-tmp-dir> --sif-dir <path-for-sif-file> --cache-dir <path-to-cache-dir> #All three are optional and if not provided the $(pwd) path is used
+```bash
+git submodule set-url project https://gitlab.cern.ch/YOUR_GROUP/YOUR_PROJECT.git
+git submodule sync -- project
+git -C project fetch origin
+git -C project checkout YOUR_PUBLISHED_PROJECT_COMMIT
 ```
 
-After completing those the .sif file will be generated in the folder indicated by the --sif-file (or $(pwd)). If the .sif file exists in the project folder this sif file is used. If a version of the sif file is present in eos then this version is picked automatically (priority to local).
+To begin editing from that revision, create a project branch with
+`git -C project switch -c my-model`. When ready, commit the specific files you
+changed and publish both repository updates:
 
-## How to use the CI infrastructure
-
-The CI infrastructure is aiming to remain independent from the underlying algorithm for this reason the user is discouraged to perform any modifications of how the CI stages are implemented. In order to utilize the existing work please see the below instructions:
-
-1. Request an algorithm specific branch from the repository maintainers
-
-```
-git clone <ml-framework-url>.git
-git checkout -b "my_branch"
-git submodule update --init --recursive
-git submodule add <custom_project_link>.git project/ #Over-writtes the dummy project
-
+```bash
+git -C project add model.yml hgq2.yml params.yml dataset.py objective.py
+git -C project commit -m "Configure my model and data"
+git -C project push -u origin my-model
+git add .gitmodules project
+git commit -m "Run the published project revision"
+git push
 ```
 
-2. Triggering the CI by pushing to the specific branch
+Include any additional dataset/source files your project needs in its commit.
+On later updates, commit and push the project first, then commit its new pointer
+in the framework. A push to the project repository alone does not trigger a
+framework update. Local runs can use working edits, but the recorded SHA cannot
+represent uncommitted changes; use committed inputs for traceable results.
 
-**Note*** The CI is utilizing WP1.1 infrastructure and hence subject to delays when the resources are used. In addition the CI assumes project wide access into the EOS project folder where meta-data can be stored. However the meta-data in EOS aren't backed up and the WP2.1 team will be deleting them every month for a fair share of resources
+## What your project must contain
 
-3. Pipeline currently in dev branch but soon with a few more modifications and optimizations it will migrate to v2.0 of the repository
+| File/component | Purpose and reference |
+| --- | --- |
+| `model.yml` | ML Utils architecture, inputs, outputs, loss, training and search specifications: [model reference](project/docs/model.md) |
+| `custom_layers.py` (optional) | Project-owned custom layers/models, registered through `meta.custom_objects_factory`: [custom model instructions](project/docs/model.md#custom-python-layersmodels) |
+| `hgq2.yml` | Optional HGQ2 settings referenced by `model.yml`: [HGQ2 configuration](project/docs/hgq2.md) |
+| `params.yml` | Model/data paths, entry points, search settings and objective name/direction: [parameter reference](project/docs/parameters.md) |
+| `dataset.py` or configured dataset module | Project-owned file reading and preprocessing: [dataset contract](project/docs/datasets.md) |
+| `objective.py` | Project-owned callback construction and scoring: [objective examples](project/docs/objectives.md) |
+| Declared dataset inputs | Accessible files with shapes/labels matching the model; retain externally stored datasets separately |
 
+The supplied project is a jet tagger with 16 features and five output classes;
+those dimensions are not imposed by the framework. The current training runner
+uses ML Utils YAML and its legacy tuner/callback interface. It does not
+automatically route arbitrary Torch or saved Keras models to other trainers.
+
+The recommended objective factory accepts `resolved_config`, the trial's
+concrete model dictionary, and loads its own evaluation data. Existing factories
+requiring `(valid_ds, resolved_config)` remain supported. Dataset factories
+receive `(project_dir, meta, model_config)` and return a callable producing
+unbatched training/validation datasets. See the linked references for exact
+contracts, custom constructor arguments and caching.
+
+## Enable automated execution
+
+Configure the training image/environment, MLflow access and project job-token
+permissions in the framework fork. Set the hardware target in project params.yml.
+See [runtime configuration](docs/pipeline.md#runtime-configuration) for the exact
+variables and tools. A local filesystem path is not automatically available to
+a CI runner; every dataset must be accessible there.
+
+```text
+setup → helper checks → train → MLflow winner
+                                ├→ hls4ml → Vitis synthesis ──┐
+                                ├→ da4ml  → Vivado synthesis ├→ final MLflow collection
+                                └→ Alkaid → Vivado synthesis ┘
+                                   (In-Development)
+```
+
+The three paths are independent. Final publication collects completed designs
+and each backend's params.yml under the winner run's `backends/<name>/` and
+updates their linked child runs. A failed backend produces a partial status and
+the final job uploads whichever backends completed. Failed conversion/synthesis
+jobs remain failed; missing results alone do not fail publication.
+Successful model training does not guarantee that
+its layers are supported by a hardware converter. The
+[pipeline reference](docs/pipeline.md) describes images, conversion options,
+MLflow child runs and artifact handling.
+
+## Results and project provenance
+
+Training writes winner.keras, winner.yml, trials.json, params.yml and an
+infrastructure/runtime archive in out/. **It does not copy the project source or
+datasets into that archive.** Output params.yml includes:
+
+```yaml
+data:
+  project_commit_sha: "0123456789abcdef0123456789abcdef01234567"
+  # Numeric winner metrics are recorded alongside this field.
+```
+
+The SHA above is illustrative. In CI the script reads the project gitlink from
+the triggering framework commit, even when project/ arrives as an artifact
+without Git metadata. Local execution uses the project checkout's commit when
+available. Other result values remain numeric; this explicit provenance field
+is uploaded to MLflow as the `project.commit_sha` tag, not as a metric.
+
+To reproduce a run, check out that project commit and make its original datasets
+available. Keep source commits, external data versions and preprocessing state.
+The SHA does not capture dirty working files or modified external datasets.
+See [artifacts and reproduction](docs/pipeline.md#artifacts-and-reproduction).
+
+## Shared scripts: when to change them
+
+Users normally edit project/ files. Framework scripts load those components,
+manage results and dispatch tools; they should only change when the shared
+interface or infrastructure behavior changes. See the
+[script reference](docs/scripts.md) for each script's inputs, outputs, assumptions
+and ownership, and [local execution guide](docs/local-execution.md) for commands.
+
+| Change | Repository/configuration |
+| --- | --- |
+| Model, data, objective and search settings | Your project repository |
+| Reusable trainer/optimization API | WP21 Train |
+| Script interfaces, job order, publication and hardware adapters | WP21 ML Framework |
+| Package/tool versions | Docker builder and runtime images |
+| Credentials and runner access | Framework fork's GitLab settings |
 
 ## Developers
 
-The sub-modules are all maintained by the ATLAS NextGen WP2.1 team. For contact please send us an [email](mailto:altas-ngt-wp21@cern.ch)
+Maintained by the ATLAS NextGen WP2.1 team. Contact the team by
+[email](mailto:altas-ngt-wp21@cern.ch). Component repositories list their own
+maintainers and usage instructions.
+
+### Update the active launcher configuration
+
+After sourcing `setup.sh`, run:
+
+```bash
+wp21 update config
+```
+
+The editor loads the original configuration file and displays its existing
+values. Press Enter to retain a value or type `!clear` to empty an optional
+field. It validates the edited configuration before overwriting that same file,
+preserves metadata and refreshes the active session and generated Kubeflow
+manifest. YAML formatting/comments are rewritten. EOF or Ctrl-C cancels before
+saving. This does not restart or modify an already running container or Pod;
+new settings apply to subsequent launch commands.
+
+### Kubeflow hardware selection
+
+Interactive setup and `wp21 update config` offer CPU, NVIDIA or AMD hardware,
+then a model/profile and GPU allocation when relevant. H100 NVL uses `1` for
+94 GB, `0.5` for a 47 GB MIG slice, and `0.25` for a 12 GB MIG slice. These are
+profile shortcuts: `0.25` does not mean a quarter of 94 GB. Other GPU models
+require whole GPU counts. Kubernetes receives an integer device count.
+
+Available NVIDIA models: `h100-nvl`, `h100-sxm`, `l40s`, `rtx6000`.
+AMD models: `mi300x`, `w7900`. CPU profiles: `high-core`, `high-frequency`,
+`high-frequency-small`, `high-memory`, `cpu-intensive`.
+
+The catalog follows the supplied [CERN NGT flavor table](https://ngt.docs.cern.ch/#available-flavors).
+CPU and host memory requests/limits use the table values, scaled for multiple
+whole GPUs. Listed disk capacity is informational; no volume or ephemeral-storage
+reservation is created. Multiple GPUs must be available on the same node.
+
+Selector keys are automatic: NVIDIA uses `nvidia.com/gpu.product`, AMD uses
+`amd.com/gpu.product-name`, and CPU uses `node/type`, following the supplied
+CERN examples. `KUBEFLOW_SELECTOR_KEY` is an optional YAML override for other
+clusters. Interactive setup/update replaces it with the correct CERN key for
+the selected device, including when switching vendors.
+
+For example, these exports select an H100 NVL 47 GB slice:
+
+```yaml
+KUBEFLOW_DEVICE: nvidia
+KUBEFLOW_MODEL: h100-nvl
+KUBEFLOW_GPU_COUNT: 0.5
+KUBEFLOW_SELECTOR_KEY: nvidia.com/gpu.product # Optional; inferred from device
+```
+
+This generates `nvidia.com/mig-3g.47gb: 1`, 11 CPU cores and 90 GB host RAM,
+with selector value `NVIDIA-H100-NVL`. Existing configurations without
+`KUBEFLOW_DEVICE` retain their original whole-NVIDIA-GPU behaviour until edited.
+Hardware selection does not change the container image or its installed ML
+backend; selecting AMD does not install a ROCm-enabled runtime.

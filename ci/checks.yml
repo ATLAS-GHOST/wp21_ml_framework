@@ -1,0 +1,13 @@
+framework-checks:
+  stage: checks
+  extends: .common-ml-dev-cpu
+  variables:
+    WP21_TASK: mlflow
+  needs:
+    - job: setup-stage
+      artifacts: true
+  script:
+    # Script contracts and launch planning only; no training/conversion/tool execution.
+    - python -m unittest discover -s tests -v
+    - bash -n setup.sh
+    - bash -n scripts/wp21.sh

@@ -1,0 +1,22 @@
+train-stage:
+  stage: train
+  timeout: 3h
+  extends: .common-ml-dev-gpu
+  variables:
+    WP21_TASK: train
+
+  needs:
+    - job: setup-stage
+      artifacts: true
+
+    - job: framework-checks
+      artifacts: false
+
+  script:
+    - python scripts/train_v2.py
+
+  artifacts:
+    when: always
+    paths:
+      - out/
+    expire_in: 2 days

@@ -1,28 +1,42 @@
-#YML file with default parameters
+.common-ml-dev:
+  image: registry.cern.ch/atlas-ngt-wp21/ml_dev:latest
+  before_script:
+    - set -euo pipefail
+    - source /etc/profile.d/wp21-environments.sh
+    - env_key="WP21_${WP21_TASK^^}_ENV"
+    - wp21_service activate "${!env_key:?Missing environment from setup-stage}"
+    # Repository-side fix works with the current Harbor image; no rebuild needed.
+    - source scripts/runtime-libraries.sh
+    - wp21_runtime_enable
 
-.common-train:
-  image: registry.cern.ch/atlas-ngt-wp21/train
-  tags: [cern-nextgen-h100]
+.common-ml-dev-gpu:
+  extends: .common-ml-dev
+  tags: [cern-nextgen-nvidia]
 
-.common-hls:
-  image: registry.cern.ch/atlas-ngt-wp21/hls4ml_only
-  tags: [cern-nextgen-highmem]
+.common-ml-dev-cpu:
+  extends: .common-ml-dev
+  tags: [cern-nextgen-cpu]
 
-.common-fw:
-  image: registry.cern.ch/ci4fpga/vivado:2024.1
-  tags: [fpga-large]
-
-.common-small:
-  image: alpine:3.20
-
-.common-train-v2:
-  image: registry.cern.ch/atlas-ngt-wp21/train_v2
-  tags: [cern-nextgen-h100]
-
-.common-hls-v2:
-  image: registry.cern.ch/atlas-ngt-wp21/train_v2
-  tags: [cern-nextgen-highmem]
-
-.common-fw-v2:
+.common-synthesis:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
-  tags: [cern-nextgen-highmem]
+  tags: [cern-nextgen-highfrequency-3.8-4c]
+  timeout: 3h
+  before_script:
+    - set -Eeo pipefail
+    - set +u
+    - |
+      trap 'status=$?; echo "Synthesis job failed at shell line $LINENO (exit $status)" >&2' ERR
+      # Interactive startup scripts may return 1 from harmless final tests.
+      # Do not let that prevent the vendor build from starting.
+      if [[ -f ~/.bashrc ]]; then
+        source ~/.bashrc || echo "Note: .bashrc returned nonzero; checking vendor tools during synthesis."
+      fi
+      set -Eeo pipefail
+      if [[ -n "${SYNTHESIS_SETTINGS:-}" ]]; then source "$SYNTHESIS_SETTINGS"; fi
+      set -u
+  script:
+    - python3 scripts/synthesis_tcl.py --bundle "$SYNTHESIS_BUNDLE"
+  artifacts:
+    when: always
+    paths: [conversion/]
+    expire_in: 7 days

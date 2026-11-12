@@ -1,95 +1,70 @@
 #!/bin/bash
-
-log_message()
-{
-    local level="$1"
-    local message="$2"
-
-    local RESET="\033[0m"
-    local BOLD="\033[1m"
-    local RED="\033[31m"
-    local YELLOW="\033[33m"
-    local BLUE="\033[34m"
-    local ORANGE="\033[38;5;208m"
-
-    case "$level" in
-	INFO)
-	    COLOR="${BOLD}${BLUE}"
-	    ;;
-	WARNING)
-	    COLOR="${BOLD}${YELLOW}"
-	    ;;
-	"CRIT. WARNING")
-	    COLOR="${BOLD}${ORANGE}"
-	    ;;
-	ERROR)
-	    COLOR="${BOLD}${RED}"
-	    ;;
-	*)
-	    COLOR="${BOLD}"
-	    ;;
-    esac
-
-    if [[ "$level" == "WARNING" || "$level" == "CRIT. WARNING" || "$level" == "ERROR" ]]; then
-	>&2 echo -e "${COLOR}[$level]${RESET} $message"
-    else
-	echo -e "${COLOR}[$level]${RESET} $message"
+# Source into Bash so wp21 clean can restore this shell's previous state.
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    echo 'Use: source /path/to/wp21_ml_framework/setup.sh [config.yml]' >&2
+    exit 2
+fi
+_wp21_setup() {
+    local root state key declaration name
+    local args=() keys=() names=(wp21 _wp21_clean _wp21_container abuild dbuild arun drun ashell dshell kerror kstop)
+    root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || return
+    if [[ ${2:-} == clean ]]; then
+        if declare -F _wp21_clean >/dev/null; then _wp21_clean; fi
+        return
     fi
+    [[ $# -le 1 ]] || { echo 'Usage: source setup.sh [config.yml]' >&2; return 2; }
+    command -v python3 >/dev/null || { echo 'Python 3 with PyYAML is required.' >&2; return 1; }
+    [[ -f "$root/docker/common/commands.sh" ]] || {
+        echo 'Initialize/update the docker submodule before setup.' >&2; return 1;
+    }
+    # Restore previous exports before expanding the next configuration's paths.
+    if declare -F _wp21_clean >/dev/null; then _wp21_clean || return; fi
+    state=$(mktemp -d "${TMPDIR:-/tmp}/wp21-session.XXXXXXXX") || return
+    [[ $# == 0 ]] || args=(--config "$1")
+    if ! python3 "$root/setup.py" "${args[@]}" --state-dir "$state"; then
+        rm -rf -- "$state"
+        return 1
+    fi
+    mapfile -t keys < "$state/keys"
+    keys+=(PATH FRAMEWORK_DIR CUR_DIR WP21_SESSION_DIR WP21_DOCKER_BUILDER_DIR WP21_BUILDER_CONFIG WP21_BUILDER_COMMANDS)
+    : > "$state/restore.sh"
+    for key in "${keys[@]}"; do
+        if declaration=$(declare -p "$key" 2>/dev/null); then
+            if [[ $declaration =~ ^declare\ -[^\ ]*r ]]; then
+                echo "Cannot override readonly setting: $key" >&2
+                rm -rf -- "$state"
+                return 1
+            fi
+            # -g restores globals even though cleanup executes inside a function.
+            printf '%s\n' "${declaration/declare /declare -g }" >> "$state/restore.sh"
+        else
+            printf 'unset %s\n' "$key" >> "$state/restore.sh"
+        fi
+    done
+    for name in "${names[@]}"; do
+        printf 'unset -f %s\nunalias %s 2>/dev/null || true\n' "$name" "$name" >> "$state/restore.sh"
+        declare -f "$name" >> "$state/restore.sh" 2>/dev/null || true
+        alias "$name" >> "$state/restore.sh" 2>/dev/null || true
+    done
+    export FRAMEWORK_DIR="$root" CUR_DIR="$PWD" WP21_SESSION_DIR="$state"
+    source "$state/exports.sh"
+    if ! source "$root/docker/common/commands.sh" "$state/config.yml"; then
+        source "$state/restore.sh"
+        rm -rf -- "$state"
+        return 1
+    fi
+    unalias wp21 _wp21_clean kerror kstop 2>/dev/null || true
+    source "$root/scripts/wp21.sh"
+    echo '#####################################'
+    echo '### Welcome to WP2.1 ML framework ###'
+    echo '#####################################'
+    wp21 help
 }
-
-CONFIG_FILE="$1"
-MODE="$2"
-
-RUN_CONFIG=".run_config.sh"
-CLEANUP=".clean_up.sh"
-
-if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; exit(sys.version_info < (3,6))'; then
-    PYTHON_CMD=python3
-elif command -v python >/dev/null 2>&1 && python -c 'import sys; exit(sys.version_info < (3,6))'; then
-    PYTHON_CMD=python
-else
-    #echo "[ERROR] No suitable Python (>= 3.6) found." >&2
-    log_message ERROR "No sutiable Python (>=3.6) found."
-    exit 1
+_wp21_setup "$@"
+_wp21_status=$?
+unset -f _wp21_setup
+if [[ $_wp21_status != 0 ]]; then
+    unset _wp21_status
+    return 1
 fi
-
-#echo "[INFO] Running with $PYTHON_CMD"
-log_message INFO "Running with $PYTHON_CMD"
-
-cleanup() {
-    #echo "Cleaning up..."
-    log_message INFO "Cleaning up..."
-
-    if [ -f "$RUN_CONFIG" ]; then
-	#echo "Removing $RUN_CONFIG"
-	log_message INFO "Removing $RUN_CONFIG"
-	rm -f "$RUN_CONFIG"
-    fi
-
-    if [ -f "$CLEANUP" ]; then
-	#echo "Running $CLEANUP"
-	log_message INFO "Running $CLEANUP"
-	bash "$CLEANUP"
-    else
-	echo "No $CLEANUP script found."
-    fi
-
-    exit 0
-}
-
-if [[ "$MODE" == "clean" ]]; then
-    cleanup
-fi
-
-if [[ -n "$CONFIG_FILE" ]]; then
-    #echo "Running setup.py with config: $CONFIG_FILE"
-    log_message INFO "Running setup.py with config: $CONFIG_FILE"
-    "$PYTHON_CMD" setup.py --config "$CONFIG_FILE"
-    source .run_conf.sh
-else
-    #echo "Running setup.py with no config"
-    log_message INFO "Running setup.py with no config"
-    "$PYTHON_CMD" setup.py
-    source .run_conf.sh
-fi
-
+unset _wp21_status

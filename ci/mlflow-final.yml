@@ -1,0 +1,16 @@
+mlflow-final-stage:
+  stage: mlflow-final
+  extends: .common-ml-dev-cpu
+  when: always
+  variables:
+    WP21_TASK: mlflow
+  # Stage ordering + always: collect available artifacts even when a path failed.
+  # dependencies selects downloads; it does not require these jobs to succeed.
+  dependencies:
+    - setup-stage
+    - mlflow-post-stage
+    - synthesis-stage
+    - alkaid-synthesis-stage
+    - da4ml-synthesis-stage
+  script:
+    - python scripts/mlflow_synthesis_publish.py --bundles conversion/hls4ml conversion/alkaid conversion/da4ml --parent-run-id "$MLFLOW_RUN_ID"
