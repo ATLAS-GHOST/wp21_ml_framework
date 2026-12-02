@@ -7,7 +7,6 @@ the configured direction. Legacy val_loss filenames are also supported.
 """
 
 import argparse
-from collections import deque
 import math
 from pathlib import Path
 import re
@@ -39,26 +38,15 @@ def load_trial_scores(directory, direction="minimize"):
     return sorted(scores.items())
 
 
-def convergence(scores, window, direction="minimize"):
-    """Running best and percent improvement over prior observed trials."""
-    if window < 1:
-        raise ValueError("window must be positive")
-    minimize = direction == "minimize"
-    best = math.inf if minimize else -math.inf
-    better = min if minimize else max
-    history = deque(maxlen=window)
-    minima, gains = [], []
+def convergence(scores, direction="minimize"):
+    """Return the running best score for each observed trial."""
+    best = math.inf if direction == "minimize" else -math.inf
+    better = min if direction == "minimize" else max
+    best_scores = []
     for _, score in scores:
         best = better(best, score)
-        minima.append(best)
-        baseline = history[0] if len(history) == window else None
-        gains.append(
-            100 * (baseline - best if minimize else best - baseline) / abs(baseline)
-            if baseline is not None and baseline != 0
-            else (0.0 if baseline == best else math.nan)
-        )
-        history.append(best)
-    return minima, gains
+        best_scores.append(best)
+    return best_scores
 
 
 def load_points(directory):
@@ -155,8 +143,6 @@ def main():
         help="Checkpoint root (default: repository out/qat_pareto).",
     )
     parser.add_argument("-o", "--output", type=Path)
-    parser.add_argument("--window", type=int, default=10,
-                        help="Improvement window in observed trials (default: 10).")
     parser.add_argument("--log-y", action="store_true", help="Logarithmic score axis.")
     parser.add_argument("--direction", choices=("minimize", "maximize"), default=None,
                         help="Override meta.direction from the training configuration.")
@@ -171,6 +157,8 @@ def main():
 
     with args.params.open() as stream:
         meta = (yaml.safe_load(stream) or {}).get("meta", {})
+    sampler = meta.get("sampler")
+    search_label = str(sampler) if sampler else ""
     kinds = {match["metric"] for path in args.directory.rglob("*.weights.h5")
              if (match := CHECKPOINT.fullmatch(path.name))}
     if len(kinds) > 1:
@@ -180,8 +168,6 @@ def main():
     if args.direction not in ("minimize", "maximize"):
         parser.error("meta.direction must be minimize or maximize")
     metric_label = "Validation loss" if legacy_loss else meta.get("objective", "Objective score")
-    if args.window < 1:
-        parser.error("--window must be positive")
     scores = load_trial_scores(args.directory, args.direction)
     if not scores:
         parser.error(f"No finite per-trial checkpoint scores in {args.directory}")
@@ -199,32 +185,21 @@ def main():
     plt.rcParams['figure.constrained_layout.use'] = True
 
     trials, values = zip(*scores)
-    best, gains = convergence(scores, args.window, args.direction)
+    best = convergence(scores, args.direction)
     select = min if args.direction == "minimize" else max
     winner, winning_score = select(scores, key=lambda item: item[1])
-    fig, (ax, improvement) = plt.subplots(
-        2, 1, figsize=(10, 7), sharex=True,
-        gridspec_kw={"height_ratios": [2, 1]},
-    )
+    fig, ax = plt.subplots(figsize=(10, 5))
     ax.scatter(trials, values, alpha=0.6, label="Best saved score per trial")
     ax.step(trials, best, where="post", color="tab:orange", label="Best so far")
     ax.scatter([winner], [winning_score], marker="*", s=160, color="tab:red",
                label=f"Best: trial {winner}, score {winning_score:.6g}", zorder=5)
-    ax.set(ylabel=f"{metric_label}",
-           title="Hyperparameter scan progress")
+    ax.set(xlabel="Trial index", ylabel=f"{metric_label}",
+           title=f"Scan progress — {search_label} sampler" if search_label else "Scan progress")
     if args.log_y:
         ax.set_yscale("log")
     ax.legend()
-    improvement.plot(trials, gains, ".-", color="tab:green")
-    improvement.axhline(0, color="gray", linewidth=0.8)
-    improvement.set(
-        xlabel="Trial index", ylabel="Best-score improvement (%)",
-        title=f"Improvement over previous {args.window} observed trials",
-    )
-    improvement.xaxis.set_major_locator(MaxNLocator(integer=True))
-    for panel in (ax, improvement):
-        panel.grid(True, alpha=0.25)
-    fig.suptitle("Reconstructed from saved checkpoints; trial status unavailable", fontsize=10)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.grid(True, alpha=0.25)
     output.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(output, dpi=150)
     plt.close(fig)
