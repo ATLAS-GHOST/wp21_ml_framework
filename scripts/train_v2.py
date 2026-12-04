@@ -3,6 +3,7 @@ import os
 import shutil
 import json
 import hashlib
+from functools import partial
 from run_records import read_params, write_params, winner_metrics, snapshot, project_commit
 from pathlib import Path
 import yaml
@@ -15,6 +16,34 @@ from wp21_train.selection.selector import Selector
 from wp21_train.selection.finalizer import MLUtilsFinalizer
 from wp21_train.selection.rolling_winner import RollingWinner
 from wp21_train.callbacks.training_callbacks import MLUtilsCallbackFactory
+
+
+def make_worker_trainer(params_file, pareto_root):
+    """Rebuild runtime inputs after the subprocess's GPU mask is installed."""
+    from pathlib import Path
+    import yaml
+    import tensorflow as tf
+    from project_dataset import load_dataset
+    from project_objective import load_objective_factory
+    from wp21_train.callbacks.training_callbacks import MLUtilsCallbackFactory
+    from wp21_train.training.trainers.ml_utils_trainer import MLUtilsTrainer
+
+    params_file = Path(params_file)
+    meta = yaml.safe_load(params_file.read_text())['meta']
+    model = yaml.safe_load((params_file.parent / meta['model_config']).read_text())
+    for device in tf.config.list_physical_devices('GPU'):
+        tf.config.experimental.set_memory_growth(device, True)
+    tf.keras.utils.set_random_seed(meta.get('seed', model.get('random_state', 42)))
+    if meta.get('deterministic', False):
+        tf.config.experimental.enable_op_determinism()
+    callbacks = MLUtilsCallbackFactory(
+        objective_factory=load_objective_factory(params_file.parent, meta),
+        pareto_root=pareto_root,
+        freeze_patience=meta.get('freeze_patience', 10),
+        freeze_tolerance=meta.get('freeze_tolerance', 0.0),
+    )
+    return MLUtilsTrainer(params_file, load_dataset(params_file.parent, meta, model),
+                          callbacks_factory=callbacks)
 
 # ---------------------------------------------------------
 # Locate framework + project (project/ is a sibling of scripts/)
@@ -46,6 +75,8 @@ make_objective             = load_objective_factory(project_dir, meta_cfg)
 with open(Path(project_dir) / meta_cfg["model_config"]) as stream:
     model_cfg = yaml.safe_load(stream)
 import tensorflow as tf
+for device in tf.config.list_physical_devices('GPU'):
+    tf.config.experimental.set_memory_growth(device, True)
 tf.keras.utils.set_random_seed(meta_cfg.get("seed", model_cfg.get("random_state", 42)))
 if meta_cfg.get('deterministic', False):
     tf.config.experimental.enable_op_determinism()
@@ -90,8 +121,10 @@ trace_data = dataset.get_train_array() if quantized else None
 
 
 def save_current_winner(directory, selected, trials):
-    MLUtilsFinalizer(trainer, directory, trace_data=trace_data).finalize(
-        selected, trials, save_archive=False)
+    # Rolling exports run alongside workers; keep them off the training GPUs.
+    with tf.device('/CPU:0'):
+        MLUtilsFinalizer(trainer, directory, trace_data=trace_data).finalize(
+            selected, trials, save_archive=False)
     current = read_params(params_file)
     current['data'] = winner_metrics(selected, trials[selected['trial']], meta_cfg['objective'])
     current['data']['project_commit_sha'] = project_sha
@@ -104,7 +137,8 @@ def save_current_winner(directory, selected, trials):
 rolling_winner = RollingWinner(Path(framework_root) / 'out/current_winner',
                                save_current_winner, quantized=quantized)
 tuner = ObjectiveTuner("hat", trainer, pareto_root=pareto_root, cuts=cuts,
-                       on_trial_end=rolling_winner)
+                       on_trial_end=rolling_winner,
+                       trainer_factory=partial(make_worker_trainer, params_file, pareto_root))
 
 print("\n=== RUN ===")
 tuner.run()
