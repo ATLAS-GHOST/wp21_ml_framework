@@ -15,7 +15,7 @@
 
 .common-ml-dev-cpu:
   extends: .common-ml-dev
-  tags: [cern-nextgen-highmem]
+  tags: [cern-nextgen-highfrequency-3.8-4c]
 
 .common-synthesis:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
