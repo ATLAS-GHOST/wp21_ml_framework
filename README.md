@@ -53,7 +53,10 @@ wp21_ml_framework/
 ```
 
 For local containers, run `source setup.sh config.yml`, then `wp21 help` and
-`wp21 check`. Use `wp21 shell docker` or `wp21 shell apptainer`; `wp21 clean`
+`wp21 check`. Run `wp21 version` to see the checkout’s branch, full commit ID
+and whether HEAD matches canonical upstream `optunaImpl`, even when using a fork.
+Use `wp21 version --local` offline; see [version checks](docs/containers.md#framework-checkout-version)
+for status meanings and local-change reporting. Use `wp21 shell docker` or `wp21 shell apptainer`; `wp21 clean`
 restores the shell before switching configurations.
 See [container setup and commands](docs/containers.md) for Docker, Apptainer,
 mount paths and Kubeflow. Launcher configuration is separate from project
@@ -232,8 +235,9 @@ AMD models: `mi300x`, `w7900`. CPU profiles: `high-core`, `high-frequency`,
 `high-frequency-small`, `high-memory`, `cpu-intensive`.
 
 The catalog follows the supplied [CERN NGT flavor table](https://ngt.docs.cern.ch/#available-flavors).
-CPU and host memory requests/limits use the table values, scaled for multiple
-whole GPUs. Listed disk capacity is informational; no volume or ephemeral-storage
+CPU and host memory requests/limits are omitted. The table capacities are
+informational; only GPU resources and the selected node label are emitted.
+No volume or ephemeral-storage
 reservation is created. Multiple GPUs must be available on the same node.
 
 Selector keys are automatic: NVIDIA uses `nvidia.com/gpu.product`, AMD uses
@@ -251,8 +255,8 @@ KUBEFLOW_GPU_COUNT: 0.5
 KUBEFLOW_SELECTOR_KEY: nvidia.com/gpu.product # Optional; inferred from device
 ```
 
-This generates `nvidia.com/mig-3g.47gb: 1`, 11 CPU cores and 90 GB host RAM,
-with selector value `NVIDIA-H100-NVL`. Existing configurations without
+This generates `nvidia.com/mig-3g.47gb: 1` with no CPU/memory requests or limits,
+and selector value `NVIDIA-H100-NVL`. Existing configurations without
 `KUBEFLOW_DEVICE` retain their original whole-NVIDIA-GPU behaviour until edited.
 Hardware selection does not change the container image or its installed ML
 backend; selecting AMD does not install a ROCm-enabled runtime.

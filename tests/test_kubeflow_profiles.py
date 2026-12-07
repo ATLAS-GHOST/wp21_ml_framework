@@ -14,14 +14,14 @@ class ProfileTests(unittest.TestCase):
                     KUBEFLOW_DEVICE=device, KUBEFLOW_MODEL=model, KUBEFLOW_GPU_COUNT=count,
                     KUBEFLOW_SELECTOR_KEY='example.org/model')
 
-    def test_nvl_slices_request_one_device_and_exact_profile_resources(self):
+    def test_nvl_slices_request_only_one_device(self):
         for fraction, resource, cpu, ram in [('0.5', 'nvidia.com/mig-3g.47gb', '11', '90G'),
                                               ('0.25', 'nvidia.com/mig-1g.12gb', '3', '25G')]:
             with self.subTest(fraction=fraction):
                 manifest = kubeflow_manifest(self.values(count=fraction))
                 spec = manifest['spec']
                 limits = spec['containers'][0]['resources']['limits']
-                self.assertEqual(limits, {'cpu': cpu, 'memory': ram, resource: 1})
+                self.assertEqual(limits, {resource: 1})
                 self.assertEqual(spec['nodeSelector'], {'example.org/model': 'NVIDIA-H100-NVL'})
 
     def test_all_models_and_cpu_profiles(self):
@@ -30,18 +30,16 @@ class ProfileTests(unittest.TestCase):
                 with self.subTest(device=device, model=model):
                     placement, requested = resources(self.values(device, model))
                     self.assertEqual(placement['nodeSelector']['example.org/model'], label)
-                    self.assertEqual(requested['limits']['cpu'], str(cpu))
-                    self.assertEqual(requested['limits']['memory'], f'{memory}G')
-                    self.assertEqual(requested['limits'], requested['requests'])
-                    self.assertNotIn('ephemeral-storage', requested['limits'])
                     if device == 'cpu':
-                        self.assertEqual(len(requested['limits']), 2)
+                        self.assertEqual(requested, {})
+                        self.assertNotIn('resources', kubeflow_manifest(self.values(device, model))['spec']['containers'][0])
                     else:
-                        self.assertEqual(requested['limits'][device + '.com/gpu'], 1)
+                        self.assertEqual(requested, {'limits': {device + '.com/gpu': 1},
+                                                     'requests': {device + '.com/gpu': 1}})
 
-    def test_multiple_whole_gpus_scale_host_resources(self):
+    def test_multiple_whole_gpus_request_only_devices(self):
         _, requested = resources(self.values('amd', 'mi300x', '2'))
-        self.assertEqual(requested['limits'], {'cpu': '30', 'memory': '360G', 'amd.com/gpu': 2})
+        self.assertEqual(requested['limits'], {'amd.com/gpu': 2})
 
     def test_invalid_allocations_rejected(self):
         for count in ['0', '-1', '0.1', '1.5', 'nan', 'inf', 'garbage']:
@@ -101,4 +99,4 @@ class ProfileTests(unittest.TestCase):
                     self.assertEqual(container['resources']['limits'][resource], 1)
                     self.assertEqual(container['resources']['requests'][resource], 1)
                 else:
-                    self.assertEqual(set(container['resources']['limits']), {'cpu', 'memory'})
+                    self.assertNotIn('resources', container)

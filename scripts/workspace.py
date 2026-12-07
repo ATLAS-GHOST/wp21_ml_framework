@@ -107,7 +107,8 @@ def kubeflow_manifest(values, arguments=None):
     if values.get('KUBEFLOW_DEVICE'):
         placement, requested = PROFILES.resources(values)
         spec.update(placement)
-        container['resources'] = requested
+        if requested:
+            container['resources'] = requested
     else:
         # Preserve existing whole-GPU configs until explicitly updated.
         gpu_count = int(values.get('KUBEFLOW_GPU_COUNT') or ('0' if values['WP21_GPU'] == 'no' else '1'))

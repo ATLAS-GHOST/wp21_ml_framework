@@ -29,11 +29,19 @@ wp21 status|shell|connect|forward kubeflow [options]
 Kubeflow shortcuts: kerror = wp21 error kubeflow; kstop = wp21 delete kubeflow
 wp21 update config                    Edit saved configuration and refresh this session
 wp21 check                            Check tools, configured paths, EOS and SIF
+wp21 version [--local]                Show branch/commit and compare with upstream optunaImpl
 wp21 cache docker|apptainer            Clean runtime caches (separate from session cleanup)
 wp21 clean                            Restore this shell; does not delete data or stop containers
 wp21 help
 Docker-builder also provides: abuild dbuild arun drun ashell dshell
 HELP
+            ;;
+        version)
+            [[ $# == 1 || ( $# == 2 && $runtime == --local ) ]] || {
+                echo 'Use wp21 version [--local].' >&2; return 2;
+            }
+            shift
+            python3 "$FRAMEWORK_DIR/scripts/framework_version.py" --root "$FRAMEWORK_DIR" "$@"
             ;;
         clean)
             [[ $# == 1 ]] || { echo 'Use wp21 clean (or wp21 cache <runtime>).' >&2; return 2; }

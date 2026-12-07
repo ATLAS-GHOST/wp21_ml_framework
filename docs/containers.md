@@ -111,6 +111,7 @@ the active session together. The snapshot and generated Pod YAML are under
 | `wp21 shell kubeflow` / `wp21 connect kubeflow` | Connect using kubectl exec; replaces the old cluster-specific SSH shortcut |
 | `wp21 forward kubeflow` | Forward JUPYTER_PORT to the local machine |
 | `wp21 update config` | Edit the original YAML, validate, save and refresh this session |
+| `wp21 version [--local]` | Show local branch/commit, working-tree changes and compare HEAD with canonical upstream `optunaImpl`; `--local` skips network access |
 | `wp21 check` | Report tools, configured input paths, EOS mount visibility and the selected SIF |
 | `wp21 cache docker|apptainer` | Explicit runtime cache cleanup; Docker may prompt before deleting unused images/volumes |
 | `wp21 clean` | Clear this shell session and restore pre-existing variables/functions/aliases |
@@ -120,8 +121,10 @@ The short `abuild`, `dbuild`, `arun`, `drun`, `ashell`, and `dshell` functions
 remain available. Their implementation comes from `docker/common/commands.sh`,
 not generated copies in setup.py. Builds never publish automatically. In
 particular, abuild reads the registry image, not an unpublished local Docker tag.
-Without an explicit SIF path, runs prefer a local `<CONT_NAME>.sif`, then an
-existing SIF in EOS_PATH or the common WP21 EOS image directory.
+Without an explicit SIF path, runs prefer an existing `<CONT_NAME>.sif` in
+EOS_PATH (default `/eos/project/a/atlas-ngt-wp21/apptainer_containers`), then
+fall back to the current working directory. Selection is checked at every launch.
+Set `WP21_SIF_FILE` to override this order; explicit CVMFS selection is unchanged.
 
 ```bash
 wp21 make apptainer --sif-file "$PWD/ml_dev.sif" --force
@@ -204,8 +207,8 @@ GPU memory is shown in the model name.
 
 GPU fractions are profile aliases, not fractional Kubernetes requests: `0.25`
 selects the 12 GB MIG profile, not one quarter of 94 GB. Other models accept
-positive whole GPU counts. Multiple whole GPUs scale the CPU/RAM request and
-must fit together on one node.
+positive whole GPU counts. Multiple whole GPUs must fit together on one node. CPU and host RAM values
+are informational and are not emitted as resource requests or limits.
 
 | CPU profile setting | CPU cores | Host RAM | Listed disk | Node-selector value |
 | --- | --- | --- | --- | --- |
@@ -224,8 +227,9 @@ must fit together on one node.
 | `mi300x` | `AMD_Instinct_MI300X_OAM` |
 | `w7900` | `AMD_Radeon_PRO_W7900` |
 
-The launcher requests and limits the listed CPU cores and RAM (GB becomes the
-Kubernetes decimal `G` unit). Disk is informational: no volume, PVC or
+The launcher omits CPU and memory requests/limits. CPU-only profiles emit their
+node selector with no container `resources` block; GPU profiles emit only GPU
+requests/limits. Listed CPU, RAM and disk capacities are informational; no volume, PVC or
 `ephemeral-storage` reservation is created. Existing configs without
 `KUBEFLOW_DEVICE` keep their original whole-NVIDIA-GPU behaviour until updated.
 Selecting AMD does not change the image: use an image with a compatible ROCm
@@ -257,8 +261,8 @@ spec:
           nvidia.com/mig-1g.12gb: 1
 ```
 
-This is a fragment; the launcher also provides the image, command, CPU/RAM and
-matching resource requests. GPU requests equal to GPU limits are valid, as is
+This is a fragment; the launcher also provides the image, command and matching GPU resource requests.
+It does not add CPU or memory entries. GPU requests equal to GPU limits are valid, as is
 specifying the GPU only in limits. YAML key order and whether integers are
 quoted do not change the intended mapping. The emitted device counts are integers.
 
@@ -273,10 +277,9 @@ an old saved placeholder or incorrect key, run `wp21 update config`.
 
 If a Pod remains Pending, inspect `kubectl describe pod <pod> -n <namespace>`.
 A selector mismatch and insufficient CPU/RAM/GPU capacity are separate causes.
-The launcher requests the table's CPU/RAM allocation in addition to the GPU;
-this is more restrictive than a GPU-only example. Validate with a server dry
-run and inspect scheduling events rather than assuming matching GPU fields
-guarantee available capacity.
+The generated manifest specifies only GPU resources, when applicable. Cluster
+admission policies may still inject defaults. Validate with a server dry run and
+inspect scheduling events; matching GPU fields do not guarantee capacity.
 
 ### Configure and start a cluster session
 
@@ -412,6 +415,77 @@ Changing a running Pod's immutable settings may require `wp21 delete kubeflow`
 followed by `wp21 run kubeflow`. A setup/check command never submits anything.
 Pin `REGISTRY_IMAGE_PATH` to a digest and build the SIF from that digest when
 exact image equivalence across machines is required; `latest` can move.
+
+
+### Apptainer temporary directories and Docker access
+
+Apptainer launches start in `/workspace/workDir`, the bound project folder,
+and explicitly set the container's `TMPDIR=/tmp`. A host value such as
+`/tmp/username` therefore cannot break temporary-home creation inside `--contain`.
+The host TMPDIR is unchanged. Updating the launcher also fixes existing SIF
+images. Newly built images include an entrypoint fallback to `/tmp` if their
+inherited temporary directory is absent or inaccessible.
+
+Docker run/shell first checks daemon access with `docker info` (up to 10 seconds).
+Missing Docker or unavailable daemon access produces a red
+`[Error] No local Docker access` message. It recommends Apptainer if the SIF in
+`EOS_PATH` is accessible, or the framework's `wp21 run kubeflow` command if the
+project is on EOS and Kubeflow is configured. The check uses the current Docker
+context; it does not change permissions or automatically switch runtimes.
+
+## Framework checkout version
+
+After sourcing `setup.sh config.yml`, run:
+
+```bash
+wp21 version
+```
+
+This prints the current branch, full commit ID and working-tree state of the
+framework checkout selected by setup, even after you change working directory.
+It then queries the live tip of the canonical upstream branch:
+
+```text
+https://gitlab.cern.ch/atlas-nextgen-wp21/wp21_ml_framework.git
+refs/heads/optunaImpl
+```
+
+The comparison always uses this upstream, even if `origin` points to your personal
+fork or you cloned another branch. It does not rely on cached remote-tracking
+refs and does not fetch, pull, merge or change files.
+
+| Status | Meaning |
+| --- | --- |
+| `LATEST` | Local HEAD has exactly the same commit hash as upstream `optunaImpl` at query time. |
+| `DIFFERENT` | The hashes differ. This may be an older commit, local development or diverged history; it does not establish that your checkout is behind. |
+| `UNKNOWN` | The remote query failed, timed out or did not return the branch. Local identity is still displayed, but currency is not confirmed. |
+
+Local modifications, untracked files and submodule changes are reported separately.
+`LATEST` with a modified working tree means HEAD matches, but your working files
+are not a clean copy of the upstream commit. A checkout at a specific commit shows
+`(detached HEAD)` and can still be compared. Source archives without Git metadata
+report an error instead of using an enclosing repository's version.
+
+The remote query is noninteractive and times out after 20 seconds. For offline use:
+
+```bash
+wp21 version --local
+```
+
+A successful report returns exit code 0 for both `LATEST` and `DIFFERENT`; failed
+local/remote checks return 1, and invalid CLI arguments return 2. This command
+identifies framework source, not the container image or installed ML packages.
+After updating the CLI, source `setup.sh config.yml` again in an existing shell.
+
+### When this guide appears on the website
+
+Commit and push this documentation to upstream `optunaImpl`, which is the
+framework source configured in `web_if/repositories.json`. The next successful
+`web_if` scheduled pipeline rebuilds the README and `docs/` pages. If the daily
+schedule is enabled, that is the next scheduled refresh; a source push alone does
+not trigger it. You can also run the `web_if` default-branch pipeline manually.
+Check `validate_html` and `publish_eos`; the published framework page shows the
+source commit used for that build.
 
 ## Checks and switching configurations
 

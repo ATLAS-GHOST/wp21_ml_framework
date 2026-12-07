@@ -66,10 +66,8 @@ def resources(values):
     key = values.get('KUBEFLOW_SELECTOR_KEY', '').strip() or SELECTOR_KEYS[values['KUBEFLOW_DEVICE']]
     if not key or any(character.isspace() for character in key):
         raise ValueError('Set KUBEFLOW_SELECTOR_KEY to the node-label key documented by your cluster')
-    limits = {'cpu': str(cpu), 'memory': f'{memory}G'}
-    if resource:
-        limits[resource] = count
-    return {'nodeSelector': {key: label}}, {'requests': dict(limits), 'limits': limits}
+    requested = {'requests': {resource: count}, 'limits': {resource: count}} if resource else {}
+    return {'nodeSelector': {key: label}}, requested
 
 
 def choose(key, description, choices, default):
@@ -109,6 +107,6 @@ def prompt_resources(values):
     values['KUBEFLOW_SELECTOR_KEY'] = SELECTOR_KEYS[device]
     resources(values)
     label, cpu, memory, disk, resource, count = allocation(values)
-    print(f'Selected {label}: {cpu} CPU cores, {memory} GB host RAM, {disk} GB listed disk.')
+    print(f'Selected {label}: listed capacity {cpu} CPU cores, {memory} GB host RAM, {disk} GB disk.')
     print(f'Device request: {resource}: {count}' if resource else 'CPU only; no GPU requested.')
-    print('Disk is informational; no storage volume is provisioned.')
+    print('CPU/RAM/disk capacities are informational; no CPU or memory resources or storage volumes are requested.')
