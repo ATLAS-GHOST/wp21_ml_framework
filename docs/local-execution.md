@@ -266,3 +266,8 @@ The WP21 Train **Winner recovery and stopping** guide in the documentation sideb
 explains every recovery file, compatibility checks, logging interaction and the
 winner's epoch/seed metadata. Exact trained weights are in `winner.keras`;
 retraining `winner.yml` is a new run, not a guarantee of identical weights.
+
+
+Local MLflow publication also records the execution username, independently of
+server credentials. See [run submitter and shared MLflow accounts](pipeline.md#run-submitter-and-shared-mlflow-accounts)
+for CI attribution, container behavior and filtering runs by user.

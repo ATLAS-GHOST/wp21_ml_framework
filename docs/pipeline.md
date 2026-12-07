@@ -363,3 +363,27 @@ rejected by the tracked `synthesis.py` mode to avoid accidental publication.
 MLflow-free vendor runner used by CI. `--defer-publish` is not applicable to
 `synthesis.py --debug`. Debug mode changes artifact storage/tracking only; it
 does not bypass model validation, conversion constraints or training NaNs.
+
+
+## Run submitter and shared MLflow accounts
+
+Authentication and run attribution are independent. Configure the common account
+with `MLFLOW_TRACKING_USERNAME` and `MLFLOW_TRACKING_PASSWORD` in the GitLab
+project running the pipeline (or use the token accepted by your server).
+The project variable overrides the YAML default based on `GITLAB_USER_EMAIL`.
+Do not commit credentials to the repository.
+
+Winner publication records `pipeline.submitted_by` and `mlflow.user` using:
+
+- CI: `GITLAB_USER_LOGIN`, the pipeline initiator (or the user starting a manual
+  job). Missing CI identity is recorded as `unknown`, not the runner account.
+- Local execution: Python's `getpass.getuser()`, the execution environment's
+  username. Inside a container this may be the container user, not the host user.
+
+`pipeline.submitter_source` is `gitlab` or `local`. Conversion child runs inherit
+these tags from the winner, including when another user launches conversion.
+The tags describe the submitter; they do not change authentication or permissions.
+Existing GitLab project/branch routing remains unchanged, so different projects
+remain separated even when they use the same service account.
+
+In MLflow, filter runs by `tags.pipeline.submitted_by = 'alice'`.

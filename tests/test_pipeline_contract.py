@@ -2,10 +2,11 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
-from mlflow_destination import destination
+from mlflow_destination import destination, inherited_run_tags
 from project_objective import load_objective_factory
 
 
@@ -43,6 +44,33 @@ class RoutingTests(unittest.TestCase):
 
     def test_local_explicit_experiment(self):
         self.assertEqual(destination({'MLFLOW_EXPERIMENT_NAME': 'manual'})[0], 'manual')
+
+
+    def test_ci_submitter_is_not_authentication_account(self):
+        _, _, tags = destination(self.env(
+            GITLAB_USER_LOGIN='alice', MLFLOW_TRACKING_USERNAME='service'))
+        self.assertEqual(tags['mlflow.user'], 'alice')
+        self.assertEqual(tags['pipeline.submitted_by'], 'alice')
+        self.assertEqual(tags['pipeline.submitter_source'], 'gitlab')
+
+    @patch('mlflow_destination.getpass.getuser', return_value='local-alice')
+    def test_local_submitter(self, getuser):
+        _, _, tags = destination({'MLFLOW_EXPERIMENT_NAME': 'manual',
+                                 'MLFLOW_TRACKING_USERNAME': 'service'})
+        self.assertEqual(tags['mlflow.user'], 'local-alice')
+        self.assertEqual(tags['pipeline.submitter_source'], 'local')
+
+    @patch('mlflow_destination.getpass.getuser')
+    def test_missing_ci_identity_does_not_use_runner_account(self, getuser):
+        tags = destination(self.env())[2]
+        self.assertEqual(tags['pipeline.submitted_by'], 'unknown')
+        getuser.assert_not_called()
+
+    def test_children_keep_original_attribution(self):
+        tags = destination(self.env(GITLAB_USER_LOGIN='alice'))[2]
+        inherited = inherited_run_tags({**tags, 'pipeline.status': 'complete',
+                                       'mlflow.runName': 'winner'})
+        self.assertEqual(inherited, tags)
 
 
 class ObjectiveTests(unittest.TestCase):

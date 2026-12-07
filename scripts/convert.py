@@ -1,4 +1,5 @@
 """Fork a published training winner into an independently tracked backend run."""
+from mlflow_destination import inherited_run_tags
 import argparse
 import json
 import os
@@ -49,7 +50,7 @@ def execute(client, parent_id, name, bundle):
         return None
     parent = client.get_run(parent_id)
     child  = client.create_run(parent.info.experiment_id, tags={
-        **{k: v for k, v in parent.data.tags.items() if k.startswith('gitlab.')},
+        **inherited_run_tags(parent.data.tags),
         'mlflow.parentRunId': parent_id, 'mlflow.runName': name,
         'pipeline.backend': name, 'pipeline.source_run': parent_id,
     })
