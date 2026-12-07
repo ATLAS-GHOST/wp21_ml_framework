@@ -11,11 +11,11 @@
 
 .common-ml-dev-gpu:
   extends: .common-ml-dev
-  tags: [cern-nextgen-nvidia]
+  tags: [cern-nextgen-h100-12GB]
 
 .common-ml-dev-cpu:
   extends: .common-ml-dev
-  tags: [cern-nextgen-cpu]
+  tags: [cern-nextgen-highmem]
 
 .common-synthesis:
   image: registry.cern.ch/ngt/lxplus-like:9-hls4ml-vivado2024
