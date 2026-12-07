@@ -45,10 +45,6 @@ cuts                       = meta_cfg.get("cuts", {})
 make_objective             = load_objective_factory(project_dir, meta_cfg)
 with open(Path(project_dir) / meta_cfg["model_config"]) as stream:
     model_cfg = yaml.safe_load(stream)
-import tensorflow as tf
-tf.keras.utils.set_random_seed(meta_cfg.get("seed", model_cfg.get("random_state", 42)))
-if meta_cfg.get('deterministic', False):
-    tf.config.experimental.enable_op_determinism()
 
 # ---------------------------------------------------------
 # Dataset

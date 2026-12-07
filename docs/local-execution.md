@@ -247,7 +247,6 @@ In `project/params.yml`, add these fields to your existing `meta` mapping:
 meta:
   state_file: ../out/search_state/state.json
   seed: 42
-  deterministic: true
 ```
 
 Run `python scripts/train_v2.py` in `train-env`. Run the same command after a
