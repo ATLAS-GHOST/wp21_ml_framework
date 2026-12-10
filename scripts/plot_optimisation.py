@@ -8,6 +8,7 @@ the configured direction. Legacy val_loss filenames are also supported.
 
 import argparse
 import math
+import operator
 from pathlib import Path
 import re
 
@@ -76,10 +77,22 @@ def pareto_front(points, direction="minimize"):
     return front
 
 
-def plot_pareto(points, output, args, metric_label):
+def plot_pareto(points, output, args, metric_label, cuts=None):
     import matplotlib.pyplot as plt
     from matplotlib.colors import Normalize
     from matplotlib.ticker import MaxNLocator
+
+    cuts = cuts or {}
+    max_ebops = cuts.get("max_ebops")
+    if max_ebops is not None:
+        points = [point for point in points if point[0] <= max_ebops]
+    score_threshold = cuts.get("score_threshold")
+    if score_threshold is not None:
+        meets_threshold = {"maximize": operator.ge, "minimize": operator.le}[args.direction]
+        points = [point for point in points if meets_threshold(point[1], score_threshold)]
+    if not points:
+        print("Skipping filtered Pareto plot: no checkpoints satisfy the configured cuts")
+        return
 
     if args.log_x:
         positive = [p for p in points if p[0] > 0]
@@ -87,6 +100,9 @@ def plot_pareto(points, output, args, metric_label):
             print(f"Omitting {len(points) - len(positive)} non-positive EBOPs checkpoints")
         points = positive
         if not points:
+            if cuts:
+                print("Skipping filtered Pareto plot: no eligible checkpoints have positive EBOPs")
+                return
             raise ValueError("A logarithmic EBOPs axis requires positive EBOPs; use --no-log-x")
 
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -145,10 +161,12 @@ def main():
     parser.add_argument("-o", "--output", type=Path)
     parser.add_argument("--log-y", action="store_true", help="Logarithmic score axis.")
     parser.add_argument("--direction", choices=("minimize", "maximize"), default=None,
-                        help="Override meta.direction from the training configuration.")
+                        help="Override the objective direction. The score threshold is an inclusive "
+                             "lower bound for maximize and an inclusive upper bound for minimize.")
     parser.add_argument("--params", type=Path,
                         default=Path(__file__).resolve().parents[1] / "project/params.yml")
-    parser.add_argument("--pareto-output", type=Path)
+    parser.add_argument("--pareto-output", type=Path,
+                        help="Full Pareto plot path. The filtered plot adds _w_cuts to the filename stem.")
     parser.add_argument("--log-x", action=argparse.BooleanOptionalAction, default=True,
                         help="Logarithmic EBOPs axis (default: enabled).")
     parser.add_argument("--annotate", action="store_true", help="Label Pareto front epochs.")
@@ -213,8 +231,16 @@ def main():
     if not points:
         parser.error(f"No finite EBOPs checkpoint metrics in {args.directory}")
     try:
-        plot_pareto(points, args.pareto_output or args.directory.parent / "pareto_front.png",
-                    args, metric_label)
+        pareto_output = args.pareto_output or args.directory.parent / "pareto_front.png"
+        plot_pareto(points, pareto_output, args, metric_label)
+        cuts = dict(meta.get("cuts") or {})
+        if legacy_loss and meta.get("objective") != "val_loss":
+            cuts.pop("score_threshold", None)
+        if cuts:
+            filtered_output = pareto_output.with_name(
+                f"{pareto_output.stem}_w_cuts{pareto_output.suffix}"
+            )
+            plot_pareto(points, filtered_output, args, metric_label, cuts=cuts)
     except ValueError as error:
         parser.error(str(error))
     print("A plateau suggests diminishing returns; it does not prove convergence. "
