@@ -1,0 +1,16 @@
+da4ml-stage:
+  stage: conversion
+  extends: .common-ml-dev-cpu
+  variables:
+    WP21_TASK: da4ml
+  needs:
+    - job: setup-stage
+      artifacts: true
+    - job: mlflow-post-stage
+      artifacts: true
+  script:
+    - python scripts/convert.py --backend da4ml --bundle conversion/da4ml
+  artifacts:
+    when: always
+    paths: [conversion/da4ml/]
+    expire_in: 7 days

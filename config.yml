@@ -2,7 +2,7 @@
 
 exports:
   ENV_NAME: "jetSeeding" #Name of design
-  CONT_NAME: "train_v2" #Name of the container
+  CONT_NAME: "ml_dev" #Name of the container
   CONT_LOC: "harbor" #Container location [harbor, cvmfs, custom]
   SAMPLE_PATH: "$HOME" #Path to samples
   SAMPLE_NAME: " " #Name of train sample
