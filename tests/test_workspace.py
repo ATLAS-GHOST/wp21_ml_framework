@@ -99,6 +99,25 @@ wp21 clean
             subprocess.run(['bash', '-c', script, 'bash', str(ROOT), str(first), str(second)],
                            env=env, capture_output=True, text=True, check=True)
 
+    def test_lifetime_override_is_per_launch(self):
+        values = dict(WS.DEFAULTS, PROJECT_FOLDER='/eos/project/code', KUBEFLOW_FILE='yes')
+        self.assertEqual(WS.kubeflow_manifest(values)['metadata']['labels']['lifetime'], '1d')
+        values['KUBEFLOW_LIFETIME'] = '3d'
+        command = ['python', 'train.py', '--lifetime', 'application-option']
+        with tempfile.TemporaryDirectory() as folder, patch.object(WS.subprocess, 'run') as run:
+            for options, expected in [(['--lifetime', '10h'], '10h'), (['--lifetime=7d'], '7d'), ([], '3d')]:
+                WS.kube('run', values, folder, options + command)
+                pod = yaml.safe_load((Path(folder) / 'kubeflow.yaml').read_text())
+                self.assertEqual(pod['metadata']['labels']['lifetime'], expected)
+                self.assertEqual(pod['spec']['containers'][0]['args'][1:], ['wp21-start', *command])
+            run.reset_mock()
+            for invalid in ('8d', '169h', '0h', '1.5d', '10', ''):
+                with self.assertRaisesRegex(ValueError, 'lifetime'):
+                    WS.kube('run', values, folder, ['--lifetime', invalid])
+            with self.assertRaisesRegex(ValueError, 'lifetime'):
+                WS.kube('run', values, folder, ['--lifetime'])
+            run.assert_not_called()
+
     def test_kube_dispatches_named_pod_in_namespace(self):
         values = dict(WS.DEFAULTS, PROJECT_FOLDER='/eos/project/code', KUBEFLOW_FILE='yes',
                       KUBEFLOW_NAMESPACE='my-ns')

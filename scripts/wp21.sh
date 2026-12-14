@@ -20,7 +20,7 @@ wp21 build docker|apptainer [build options]
 wp21 make apptainer [build options]    Generate a SIF using Docker-builder's abuild
 wp21 run docker|apptainer [--no-gpu] [--] [command ...]
 wp21 shell docker|apptainer [--no-gpu]
-wp21 run kubeflow [command ...]       Launch the configured NGT Pod
+wp21 run kubeflow [--lifetime 10h] [command ...]  Override Pod lifetime for this launch (max 7d)
 wp21 delete kubeflow                  Delete that Pod
 wp21 delete docker [image ...]        Remove named local images (default: configured image)
 wp21 error kubeflow [options]          Previous container logs (also: errors)

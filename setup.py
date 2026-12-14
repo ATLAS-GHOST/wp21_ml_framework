@@ -17,7 +17,7 @@ import tempfile
 import yaml
 
 from scripts.kubeflow_profiles import PROFILE_KEYS, prompt_resources
-from scripts.workspace import DEFAULTS, OPTIONAL, normalize, kubeflow_manifest, prepare
+from scripts.workspace import DEFAULT_LIFETIME, validate_lifetime, DEFAULTS, OPTIONAL, normalize, kubeflow_manifest, prepare
 
 PROMPTS = {
     'ENV_NAME': 'Name of this working configuration',
@@ -34,6 +34,7 @@ PROMPTS = {
     'KRB_PASSWORD': '[Optional] Path to the Kerberos password file, NOT the password',
     'KUBEFLOW_FILE': 'Generate the CERN NGT Kubeflow manifest: yes/no',
     'JUPYTER_PORT': 'Jupyter notebook/lab port (1–65535)',
+    'KUBEFLOW_LIFETIME': 'Pod lifetime in hours or days (e.g. 10h or 3d, maximum 7d)',
     'KUBEFLOW_NAMESPACE': '[Optional] Kubeflow namespace; blank uses current context',
     'KUBEFLOW_KRB_SECRET': '[Optional] Kubernetes Secret with password.pass (required if a password file is configured)',
     'KUBEFLOW_IMAGE_PULL_SECRET': '[Optional] Kubernetes image-pull Secret',
@@ -61,6 +62,8 @@ def prompt_config(initial=None):
             continue
         while True:
             default = values.get(key, '')
+            if key == 'KUBEFLOW_LIFETIME':
+                default = default or DEFAULT_LIFETIME
             answer  = input(f'{key} — {description} [{default}]: ').strip()
             value   = '' if answer == '!clear' else answer or default
             if key in CHOICES:
@@ -68,6 +71,12 @@ def prompt_config(initial=None):
             if key in CHOICES and value not in CHOICES[key]:
                 print(f'Choose one of: {", ".join(CHOICES[key])}')
                 continue
+            if key == 'KUBEFLOW_LIFETIME':
+                try:
+                    value = validate_lifetime(value or DEFAULT_LIFETIME)
+                except ValueError as error:
+                    print(error)
+                    continue
             if key == 'JUPYTER_PORT' and (not value.isdigit() or not 1 <= int(value) <= 65535):
                 print('Enter a port between 1 and 65535.')
                 continue

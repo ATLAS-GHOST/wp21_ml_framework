@@ -102,7 +102,7 @@ the active session together. The snapshot and generated Pod YAML are under
 | `wp21 run docker [--no-gpu] [--] [command …]` | Docker-builder's `drun`; interactive Bash when no command is given |
 | `wp21 run apptainer [--no-gpu] [--] [command …]` | Docker-builder's `arun`; interactive Bash when no command is given |
 | `wp21 shell docker|apptainer [--no-gpu]` | Docker-builder's `dshell`/`ashell`: interactive Bash with image startup |
-| `wp21 run kubeflow [command …]` | Generate/apply the NGT Pod; defaults to `sleep infinity` for development |
+| `wp21 run kubeflow [--lifetime 10h] [command …]` | Generate/apply the NGT Pod; defaults to `sleep infinity` for development |
 | `wp21 delete docker [image …]` | Remove the configured Docker image, or the explicitly named images/IDs |
 | `wp21 delete kubeflow` / `wp21 stop kubeflow` / `kstop` | Delete this configuration's Pod |
 | `wp21 status kubeflow` | Show this Pod's status |
@@ -308,6 +308,7 @@ exports:
   KUBEFLOW_NAMESPACE: YOUR_NAMESPACE
   KUBEFLOW_DEVICE: nvidia
   KUBEFLOW_MODEL: h100-nvl
+  KUBEFLOW_LIFETIME: "1d"
   KUBEFLOW_GPU_COUNT: 0.5
   KUBEFLOW_SELECTOR_KEY: nvidia.com/gpu.product # Optional; inferred from device
   KUBEFLOW_KRB_SECRET: ""
@@ -319,6 +320,37 @@ Kerberos Secret contains the key `password.pass`; never put the password in YAML
 For CPU use `KUBEFLOW_DEVICE: cpu`, a CPU profile name and GPU count `0`.
 For AMD select `amd`, its model name and a whole GPU count, plus a compatible
 image. `wp21 update config` provides the same choices interactively.
+
+### Pod lifetime
+
+Interactive `source setup.sh` and `wp21 update config` ask for the Pod lifetime
+when Kubeflow is enabled. Enter whole hours (`1h` through `168h`) or days
+(`1d` through `7d`). Loading an existing file with `source setup.sh config.yml`
+uses `exports.KUBEFLOW_LIFETIME` without prompting. Missing or blank values
+default to `1d`.
+
+To override the saved lifetime for one launch, place the option before the
+container command. Choose one of these examples.
+
+```bash
+wp21 run kubeflow --lifetime 10h
+wp21 run kubeflow --lifetime 3d python /workspace/workDir/train.py
+```
+
+The launcher sets `metadata.labels.lifetime` in the generated manifest.
+The next launch uses the saved value again. To inspect or adjust a running
+Pod, use its actual name and namespace in the following commands.
+
+```bash
+wp21 status kubeflow -L lifetime
+kubectl label pod myproject-pod lifetime=3d --overwrite
+```
+
+The [NGT lifetime policy](https://ngt.docs.cern.ch/getting-started/#session-lifetime-and-idle-culling)
+counts from the original start time. Idle sessions may stop after two days
+even with a longer lifetime.
+
+### Launch and inspect the Pod
 
 ```bash
 source setup.sh /path/to/cluster-config.yml

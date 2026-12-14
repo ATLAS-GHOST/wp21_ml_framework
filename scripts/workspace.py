@@ -27,7 +27,8 @@ DEFAULTS = dict(ENV_NAME='wp21', CONT_NAME='ml_dev', CONT_LOC='harbor', PROJECT_
                 KRB_ACCOUNT='', KRB_PASSWORD='', KUBEFLOW_FILE='no', JUPYTER_PORT='8888', WP21_GPU='auto',
                 EOS_PATH='/eos/project/a/atlas-ngt-wp21/apptainer_containers',
                 EOS_MGM_URL='root://eosproject.cern.ch')
-OPTIONAL = {'REGISTRY_IMAGE_PATH', 'WP21_SIF_FILE', 'EOS_PATH', 'EOS_MGM_URL', 'KUBEFLOW_NAMESPACE',
+DEFAULT_LIFETIME = '1d'
+OPTIONAL = {'KUBEFLOW_LIFETIME', 'REGISTRY_IMAGE_PATH', 'WP21_SIF_FILE', 'EOS_PATH', 'EOS_MGM_URL', 'KUBEFLOW_NAMESPACE',
             'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'} | PROFILES.PROFILE_KEYS
 PATHS    = {'PROJECT_FOLDER', 'SAMPLE_PATH', 'TEST_FOLDER', 'KRB_PASSWORD', 'WP21_SIF_FILE'}
 
@@ -74,6 +75,13 @@ def normalize(filename):
     if values['KUBEFLOW_FILE'] == 'yes' and values.get('KUBEFLOW_DEVICE'):
         PROFILES.resources(values)
     return values
+
+
+def validate_lifetime(value):
+    match = re.fullmatch(r'([1-9][0-9]{0,2})([hd])', value)
+    if not match or int(match[1]) > (168 if match[2] == 'h' else 7):
+        raise ValueError('Use a Kubeflow lifetime of 1h–168h or 1d–7d, e.g. 10h or 3d')
+    return value
 
 
 def kubeflow_manifest(values, arguments=None):
@@ -123,6 +131,7 @@ def kubeflow_manifest(values, arguments=None):
     if values.get('KUBEFLOW_IMAGE_PULL_SECRET'):
         spec['imagePullSecrets'] = [{'name': values['KUBEFLOW_IMAGE_PULL_SECRET']}]
     metadata = dict(name=name + '-pod', labels={'mount-eos': 'true', 'mount-afs': 'false', 'mount-cvmfs': 'true'})
+    metadata['labels']['lifetime'] = validate_lifetime(values.get('KUBEFLOW_LIFETIME') or DEFAULT_LIFETIME)
     if values.get('KUBEFLOW_NAMESPACE'):
         metadata['namespace'] = values['KUBEFLOW_NAMESPACE']
     return dict(apiVersion='v1', kind='Pod', metadata=metadata, spec=spec)
@@ -189,6 +198,17 @@ def kube(action, values, state, arguments):
     """Manage the configured Pod using kubectl; no operation runs during setup."""
     if values['KUBEFLOW_FILE'] != 'yes':
         raise ValueError('Enable KUBEFLOW_FILE: yes in config.yml first')
+    if action == 'run' and arguments:
+        option, separator, duration = arguments[0].partition('=')
+        if option == '--lifetime':
+            if not separator:
+                if len(arguments) < 2:
+                    raise ValueError('--lifetime requires a duration, e.g. 10h')
+                duration = arguments[1]
+            values    = dict(values, KUBEFLOW_LIFETIME=validate_lifetime(duration))
+            arguments = arguments[1 if separator else 2:]
+            if arguments[:1] == ['--']:
+                arguments = arguments[1:]
     manifest = kubeflow_manifest(values, arguments if action == 'run' else None)
     path     = Path(state) / 'kubeflow.yaml'
     base     = ['kubectl']

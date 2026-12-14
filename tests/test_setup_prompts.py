@@ -39,7 +39,7 @@ class SetupPromptTests(unittest.TestCase):
         self.assertTrue(original.issubset(asked))
         for key, value in answers.items():
             self.assertEqual(values[key], value)
-        for key in ('KUBEFLOW_NAMESPACE', 'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'):
+        for key in ('KUBEFLOW_LIFETIME', 'KUBEFLOW_NAMESPACE', 'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'):
             self.assertNotIn(key, asked)
             self.assertNotIn(key, values)
         for key in ('REGISTRY_IMAGE_PATH', 'WP21_SIF_FILE', 'EOS_PATH', 'EOS_MGM_URL', 'WP21_GPU'):
@@ -60,8 +60,19 @@ class SetupPromptTests(unittest.TestCase):
 
         with patch('builtins.input', side_effect=answer):
             SETUP.prompt_config()
-        for key in ('KUBEFLOW_NAMESPACE', 'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'):
+        for key in ('KUBEFLOW_LIFETIME', 'KUBEFLOW_NAMESPACE', 'KUBEFLOW_KRB_SECRET', 'KUBEFLOW_IMAGE_PULL_SECRET', 'KUBEFLOW_GPU_COUNT'):
             self.assertIn(key, asked)
+
+    def test_lifetime_reprompts_before_saving(self):
+        durations = iter(('8d', '10h'))
+
+        def answer(prompt):
+            if prompt.startswith('KUBEFLOW_LIFETIME '):
+                return next(durations)
+            return 'yes' if prompt.startswith('KUBEFLOW_FILE ') else ''
+
+        with patch('builtins.input', side_effect=answer), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(SETUP.prompt_config()['KUBEFLOW_LIFETIME'], '10h')
 
     def test_invalid_port_is_reprompted(self):
         ports = iter(('70000', 'not-a-port', '9000'))
